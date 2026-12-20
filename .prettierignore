@@ -1,0 +1,4 @@
+.next
+node_modules
+public/sw.js
+BLUEPRINT.md

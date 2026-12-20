@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: "Fredoka";
+  src: url("/fonts/fredoka.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Light theme (primary) — Doc 3 Part B Section 2.1 */
+:root {
+  color-scheme: light;
+  --page: #f7f7f5;
+  --surface: #ffffff;
+  --raised: #f1f1ee;
+  /* Light theme has no --control in Doc 3; inputs use the --raised value. */
+  --control: #f1f1ee;
+  --text: #1f1f1c;
+  --text-2: #55554f;
+  --muted: #6b6b64;
+  --line: rgba(31, 31, 28, 0.1);
+  --field-line: rgba(31, 31, 28, 0.22);
+  --brand: #fedf05;
+  --brand-hover: #e5c800;
+  --on-brand: #1e1e1e;
+  --option-hover: #fffd95;
+  --wordmark: #4d7c0f;
+  --high: #3f6f12;
+  --bar-high: #8cc63f;
+  --normal: #8a5a00;
+  --bar-normal: #feb20a;
+  --low: #b42318;
+  --bar-low: #f44336;
+}
+
+/* Dark theme (alternative) — Doc 3 Part B Section 2.2. Brand and bars stay as light. */
+.dark {
+  color-scheme: dark;
+  --page: #151514;
+  --surface: #1d1d1b;
+  --raised: #292926;
+  --text: #f1f1ec;
+  --text-2: #c3c3bb;
+  --muted: #9c9c93;
+  --line: rgba(241, 241, 236, 0.1);
+  --field-line: rgba(241, 241, 236, 0.22);
+  --control: #3a3b3c;
+  --option-hover: #4e4f50;
+  --wordmark: #a5d65c;
+  --high: #a5d65c;
+  --normal: #f0c04a;
+  --low: #ff8f84;
+}
+
+html {
+  background: var(--page);
+  color: var(--text);
+}
+
+body {
+  @apply font-sans antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
