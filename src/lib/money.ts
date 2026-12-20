@@ -1,0 +1,29 @@
+// All money is integer centavos (PHP). Never floats.
+
+/** Upper bound matching the DB CHECK on every money column (CON-3). */
+export const MAX_CENTAVOS = 10_000_000;
+
+export function isCentavos(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_CENTAVOS;
+}
+
+export function assertCentavos(value: unknown, name = "amount"): number {
+  if (!isCentavos(value))
+    throw new RangeError(`${name} must be whole centavos between 0 and ${MAX_CENTAVOS}`);
+  return value;
+}
+
+/** Change due for a cash payment; throws when cash does not cover the total (FAIL-8). */
+export function calculateChange(totalCentavos: number, cashCentavos: number): number {
+  assertCentavos(totalCentavos, "total");
+  assertCentavos(cashCentavos, "cash");
+  if (cashCentavos < totalCentavos) throw new RangeError("cash is less than total");
+  return cashCentavos - totalCentavos;
+}
+
+const php = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+
+/** 4900 -> "₱49.00" */
+export function formatPhp(centavos: number): string {
+  return php.format(assertCentavos(centavos) / 100);
+}

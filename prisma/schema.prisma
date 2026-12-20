@@ -1,0 +1,225 @@
+// Mirrors BLUEPRINT.md Doc 4. CHECK constraints, the lower(username) unique index and the
+// partial unique index on stock_movements cannot be expressed here; they live as raw SQL in
+// prisma/migrations. Stock is SUM(stock_movements.qty_delta): there is no stored balance.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// TBL-1. Unique index uq_users_username ON users (lower(username)) is raw SQL in 0004.
+model User {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username           String          @db.VarChar(32)
+  passwordHash       String          @map("password_hash") @db.VarChar(255)
+  mustChangePassword Boolean         @default(true) @map("must_change_password")
+  failedAttempts     Int             @default(0) @map("failed_attempts")
+  lockedUntil        DateTime?       @map("locked_until") @db.Timestamptz(6)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  stockMovements     StockMovement[]
+
+  @@map("users")
+}
+
+// TBL-2
+model Series {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String    @unique @db.VarChar(120)
+  slug      String    @unique @db.VarChar(80)
+  sortOrder Int       @default(0) @map("sort_order")
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  products  Product[]
+
+  @@map("series")
+}
+
+// TBL-3
+model Product {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seriesId  String           @map("series_id") @db.Uuid
+  name      String           @db.VarChar(120)
+  slug      String           @unique @db.VarChar(80)
+  sortOrder Int              @default(0) @map("sort_order")
+  isActive  Boolean          @default(true) @map("is_active")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  series    Series           @relation(fields: [seriesId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_products_series_id")
+  variants  ProductVariant[]
+
+  @@index([seriesId], map: "idx_products_series_id")
+  @@map("products")
+}
+
+// TBL-4. CHECK size IN ('M','L'), price 0..10000000 in 0001.
+model ProductVariant {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId     String      @map("product_id") @db.Uuid
+  size          String      @db.VarChar(8)
+  priceCentavos Int         @default(4900) @map("price_centavos")
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_variants_product_id")
+  recipes       Recipe[]
+  orderItems    OrderItem[]
+
+  @@unique([productId, size], map: "uq_variants_product_size")
+  @@index([productId], map: "idx_variants_product_id")
+  @@map("product_variants")
+}
+
+// TBL-5. CHECK unit IN (...), low_threshold >= 0 in 0001.
+model Ingredient {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String          @unique @db.VarChar(120)
+  slug           String          @unique @db.VarChar(80)
+  unit           String          @db.VarChar(16)
+  lowThreshold   Decimal         @default(10) @map("low_threshold") @db.Decimal(12, 3)
+  sortOrder      Int             @default(0) @map("sort_order")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recipes        Recipe[]
+  addons         Addon[]
+  stockMovements StockMovement[]
+
+  @@map("ingredients")
+}
+
+// TBL-6. CHECK qty > 0 in 0001.
+model Recipe {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  variantId    String         @map("variant_id") @db.Uuid
+  ingredientId String         @map("ingredient_id") @db.Uuid
+  qty          Decimal        @db.Decimal(12, 3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  variant      ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_recipes_variant_id")
+  ingredient   Ingredient     @relation(fields: [ingredientId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_recipes_ingredient_id")
+
+  @@unique([variantId, ingredientId], map: "uq_recipes_variant_ingredient")
+  @@index([ingredientId], map: "idx_recipes_ingredient_id")
+  @@map("recipes")
+}
+
+// TBL-7. CHECK price 0..10000000, qty_per_addon > 0 in 0001.
+model Addon {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String           @unique @db.VarChar(120)
+  slug            String           @unique @db.VarChar(80)
+  priceCentavos   Int              @default(1000) @map("price_centavos")
+  ingredientId    String           @map("ingredient_id") @db.Uuid
+  qtyPerAddon     Decimal          @default(1) @map("qty_per_addon") @db.Decimal(12, 3)
+  isActive        Boolean          @default(true) @map("is_active")
+  sortOrder       Int              @default(0) @map("sort_order")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ingredient      Ingredient       @relation(fields: [ingredientId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_addons_ingredient_id")
+  orderItemAddons OrderItemAddon[]
+
+  @@index([ingredientId], map: "idx_addons_ingredient_id")
+  @@map("addons")
+}
+
+// TBL-8. id is kiosk-generated (no default). CHECKs for status, method, total, cash, change, void in 0002.
+model Order {
+  id                   String          @id @db.Uuid
+  orderNo              BigInt          @unique(map: "orders_order_no_key") @default(autoincrement()) @map("order_no")
+  status               String          @default("PAID") @db.VarChar(16)
+  paymentMethod        String          @map("payment_method") @db.VarChar(16)
+  totalCentavos        Int             @map("total_centavos")
+  cashReceivedCentavos Int?            @map("cash_received_centavos")
+  changeCentavos       Int?            @map("change_centavos")
+  createdAtClient      DateTime        @map("created_at_client") @db.Timestamptz(6)
+  syncedAt             DateTime        @default(now()) @map("synced_at") @db.Timestamptz(6)
+  voidedAt             DateTime?       @map("voided_at") @db.Timestamptz(6)
+  voidReason           String?         @map("void_reason") @db.VarChar(500)
+  deviceId             String          @default("kiosk-1") @map("device_id") @db.VarChar(64)
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items                OrderItem[]
+  stockMovements       StockMovement[]
+
+  @@index([createdAtClient], map: "idx_orders_created_client")
+  @@index([status, createdAtClient], map: "idx_orders_status_created")
+  @@map("orders")
+}
+
+// TBL-9. id is kiosk-generated. CHECK price 0..10000000, qty 1..100 in 0002.
+model OrderItem {
+  id                String           @id @db.Uuid
+  orderId           String           @map("order_id") @db.Uuid
+  variantId         String           @map("variant_id") @db.Uuid
+  productName       String           @map("product_name") @db.VarChar(120)
+  size              String           @db.VarChar(8)
+  unitPriceCentavos Int              @map("unit_price_centavos")
+  qty               Int
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  order             Order            @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_order_items_order_id")
+  variant           ProductVariant   @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_order_items_variant_id")
+  addons            OrderItemAddon[]
+
+  @@index([orderId], map: "idx_order_items_order_id")
+  @@index([variantId], map: "idx_order_items_variant_id")
+  @@map("order_items")
+}
+
+// TBL-10. CHECK price 0..10000000 in 0002.
+model OrderItemAddon {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderItemId   String    @map("order_item_id") @db.Uuid
+  addonId       String    @map("addon_id") @db.Uuid
+  addonName     String    @map("addon_name") @db.VarChar(120)
+  priceCentavos Int       @map("price_centavos")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  orderItem     OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_oia_order_item_id")
+  addon         Addon     @relation(fields: [addonId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_oia_addon_id")
+
+  @@unique([orderItemId, addonId], map: "uq_oia_item_addon")
+  @@index([addonId], map: "idx_oia_addon_id")
+  @@map("order_item_addons")
+}
+
+// TBL-11. Append-only ledger. CHECKs and the partial unique index
+// uq_movements_order_ingredient_reason (WHERE order_id IS NOT NULL) are raw SQL in 0003.
+model StockMovement {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ingredientId String     @map("ingredient_id") @db.Uuid
+  qtyDelta     Decimal    @map("qty_delta") @db.Decimal(12, 3)
+  reason       String     @db.VarChar(16)
+  orderId      String?    @map("order_id") @db.Uuid
+  note         String?    @db.VarChar(500)
+  userId       String?    @map("user_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_movements_ingredient_id")
+  order        Order?     @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_movements_order_id")
+  user         User?      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_movements_user_id")
+
+  @@index([ingredientId], map: "idx_movements_ingredient_id")
+  @@index([orderId], map: "idx_movements_order_id")
+  @@index([createdAt(sort: Desc)], map: "idx_movements_created_at")
+  @@index([userId], map: "idx_movements_user_id")
+  @@map("stock_movements")
+}
+
+// TBL-12. Singleton: CHECK id = 1, catalog_version > 0, octet_length(gcash_qr) <= 204800 in 0004.
+model Settings {
+  id             Int      @id @default(1)
+  shopName       String   @default("Lelelemon") @map("shop_name") @db.VarChar(120)
+  gcashQr        Bytes?   @map("gcash_qr")
+  gcashQrMime    String?  @map("gcash_qr_mime") @db.VarChar(32)
+  catalogVersion Int      @default(1) @map("catalog_version")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("settings")
+}
