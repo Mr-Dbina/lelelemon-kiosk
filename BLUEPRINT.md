@@ -2632,7 +2632,7 @@ INPUT
 Read: Doc 4 in full; Doc 2 Sections 2.4 and 5.6; Doc 1 US-4, US-5, US-8.
 
 OUTPUT
-- prisma/schema.prisma, prisma/migrations for MIG-1 to MIG-5, prisma/seed.ts
+- prisma/schema.prisma, prisma/migrations for MIG-1 to MIG-4, prisma/seed.ts for MIG-5 (reference seed)
 - src/lib/db.ts, src/lib/stock.ts, src/lib/money.ts
 - tests/unit/stock.test.ts, tests/unit/money.test.ts, tests/fixtures/catalog.ts
 - tests/integration/schema.test.ts
