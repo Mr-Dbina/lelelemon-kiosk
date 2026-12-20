@@ -2608,7 +2608,7 @@ npm run lint && npm run typecheck && npm test && npm run build; GET /api/v1/heal
 
 **Checklist**
 - [ ] Prisma schema with all 12 tables, constraints, indexes from Doc 4
-- [ ] Migrations MIG-1 to MIG-5 in order, each reversible
+- [ ] Migrations MIG-1 to MIG-4 in order, each reversible; MIG-5 reference seed as `prisma/seed.ts`
 - [ ] Seed: series, 24 products, 48 variants, ingredients, recipes by the rule, addons, settings, admin from env (hashed)
 - [ ] Seed repeatable (upsert on slug), admin reset guarded by `FORCE_RESET_ADMIN`
 - [ ] `lib/stock.ts`: recipe expansion for a cart, stock sum query, availability
