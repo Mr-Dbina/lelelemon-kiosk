@@ -1678,12 +1678,12 @@ See G.2.
 | products | 24 | 30 | menu edits |
 | product_variants | 48 | 60 | menu edits |
 | ingredients | 18 | 20 | menu edits |
-| recipes | ~140 | ~180 | menu edits |
+| recipes | 162 | ~200 | menu edits |
 | addons | 2 | 4 | menu edits |
 | orders | 0 | ~90,000 | 250 orders/day Ã— 360 |
 | order_items | 0 | ~180,000 | 2 items per order |
 | order_item_addons | 0 | ~50,000 | add-on rate 30% |
-| stock_movements | 18 | ~550,000 | ~6 movements per order + stock-ins |
+| stock_movements | 0 | ~550,000 | ~6 movements per order + stock-ins (opening stock entered as stock-in by the owner) |
 | settings | 1 | 1 | fixed |
 
 ---
@@ -1731,7 +1731,7 @@ erDiagram
 | Parent | Child | Type | On delete | Notes |
 |---|---|---|---|---|
 | series | products | 1 to many | RESTRICT | |
-| products | product_variants | 1 to many | RESTRICT | |
+| products | product_variants | 1 to many | CASCADE | matches TBL-4 SQL and FK summary |
 | product_variants | recipes | 1 to many | CASCADE | |
 | ingredients | recipes | 1 to many | RESTRICT | |
 | ingredients | stock_movements | 1 to many | RESTRICT | ledger never breaks |
@@ -2150,6 +2150,7 @@ CREATE INDEX idx_movements_user_id ON stock_movements (user_id);
 
 - **Enforced here:** non-zero quantity, reason set, order required for sale/void, user required for manual changes, at most one movement per ingredient per order per reason (idempotency and single reversal).
 - **Enforced in app:** sale totals computed from recipes; void inserts exact negation of the sale movements.
+- **Migration note:** `fk_movements_user_id` is added in MIG-4, because `users` is created there.
 
 ### TBL-12: settings
 - **Purpose:** singleton settings: shop name, GCash QR, catalog version.
@@ -2280,15 +2281,16 @@ Application-level checks only; no row-level security (single admin, single kiosk
 
 - **Tool:** Prisma Migrate.
 - **Naming:** `NNNN_short_description`.
-- **Rules:** one logical change per migration; never edited after merge; down migration for each; destructive changes in two releases.
+- **Rules:** one logical change per migration; never edited after merge; down migration for each (`down.sql` beside `migration.sql`, applied by hand newest first; Prisma does not run it); destructive changes in two releases.
+- **Prisma limits:** CHECK constraints, `uq_users_username` (expression) and `uq_movements_order_ingredient_reason` (partial) exist only as raw SQL. Remove any `DROP` lines for them that `prisma migrate dev` generates.
 
 | ID | Order | Name | Creates / changes | Depends on | Reversible |
 |---|---|---|---|---|---|
 | MIG-1 | 0001 | create_catalog | TBL-2, TBL-3, TBL-4, TBL-5, TBL-6, TBL-7 | none | Yes |
 | MIG-2 | 0002 | create_orders | TBL-8, TBL-9, TBL-10 | MIG-1 | Yes |
-| MIG-3 | 0003 | create_stock_movements | TBL-11, IDX-11 to IDX-15 | MIG-1, MIG-2 | Yes |
-| MIG-4 | 0004 | create_users_settings | TBL-1, TBL-12, IDX-1 | none | Yes |
-| MIG-5 | 0005 | seed_reference | Seed 10.1 | MIG-1..4 | Yes (delete seeded rows, restore admin from env) |
+| MIG-3 | 0003 | create_stock_movements | TBL-11, IDX-11 to IDX-15 (without `fk_movements_user_id`) | MIG-1, MIG-2 | Yes |
+| MIG-4 | 0004 | create_users_settings | TBL-1, TBL-12, IDX-1, `fk_movements_user_id` | MIG-3 | Yes |
+| MIG-5 | â€” | seed_reference | Seed 10.1, implemented as `prisma/seed.ts` (`npm run db:seed`), not a SQL migration: the admin needs env vars and Argon2id | MIG-1..4 | Yes (delete seeded rows, restore admin from env) |
 
 ---
 
@@ -2337,7 +2339,7 @@ Each product gets variants M (4900) and L (5900). Add-ons: Nata de Coco (1000 â†
 | nata | Nata de Coco | serving | 100 |
 | jelly | Fruit Jelly | serving | 100 |
 
-**Recipe rule (seed generates all 48 variants):**
+**Recipe rule (seed generates all 48 variants, 162 recipe rows):**
 - Every variant: `cup-m` 1 pc (M) or `cup-l` 1 pc (L); `lemonade-base` 180 ml (M) or 250 ml (L).
 - Lemon Soda and Yakult series flavor variants: `flavor-<flavor>` 30 ml (M) or 40 ml (L).
 - Yakult Fusion series: `yakult` 1 bottle per drink, plus `flavor-<flavor>` 30/40 ml for flavored variants; Honey Lemon Yakult uses `honey` 30/40 ml instead.
@@ -2346,7 +2348,7 @@ Each product gets variants M (4900) and L (5900). Add-ons: Nata de Coco (1000 â†
 
 **Settings:** singleton id 1, shop_name "Lelelemon", catalog_version 1.
 
-**Admin:** created from `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` (default `12345678`, forced change) hashed with Argon2id.
+**Admin:** created from `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` (required; no password in code; forced change) hashed with Argon2id. The local default `12345678` goes in `.env.local`; the seed refuses it in production.
 
 ### 10.2 Development Data
 
