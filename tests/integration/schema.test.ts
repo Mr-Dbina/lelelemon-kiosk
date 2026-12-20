@@ -162,7 +162,7 @@ describe.skipIf(!process.env.DATABASE_URL)("database schema", () => {
       await tx.$executeRaw`INSERT INTO users (username, password_hash) VALUES ('schema_test', 'x')`;
       await tx.$executeRaw`INSERT INTO users (username, password_hash) VALUES ('schema_test', 'x')`;
     });
-    expect(error).toMatch(/uq_users_username/);
+    expect(error).toMatch(/23505.*lower\(username/); // uq_users_username
   });
 
   it("rejects a duplicate (order_id, ingredient_id, reason) movement but allows its void", async () => {
@@ -186,6 +186,6 @@ describe.skipIf(!process.env.DATABASE_URL)("database schema", () => {
         await setup(tx);
         await tx.$executeRaw`INSERT INTO stock_movements (ingredient_id, qty_delta, reason, order_id) VALUES (${ingredientId}::uuid, -180, 'sale', ${orderId}::uuid)`;
       }),
-    ).toMatch(/uq_movements_order_ingredient_reason/);
+    ).toMatch(/23505.*\(order_id, ingredient_id, reason\)/); // uq_movements_order_ingredient_reason
   });
 });
