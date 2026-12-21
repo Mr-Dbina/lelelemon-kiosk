@@ -478,12 +478,12 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     expect(added.json.data.stock).toBeCloseTo(start + 5000, 3);
     const fixed = await post({
       ingredientId,
-      qtyDelta: -12.5,
+      qtyDelta: -12,
       reason: "adjustment",
       note: "Spill",
     });
-    expect(fixed.json.data.stock).toBeCloseTo(start + 4987.5, 3);
-    expect(await stockOf(ingredientId)).toBeCloseTo(start + 4987.5, 3);
+    expect(fixed.json.data.stock).toBeCloseTo(start + 4988, 3);
+    expect(await stockOf(ingredientId)).toBeCloseTo(start + 4988, 3);
 
     const log = await call(
       routes.movements.GET,
@@ -492,7 +492,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     expect(log.json.data.movements[0]).toMatchObject({
       id: fixed.json.data.movement.id,
       ingredientId,
-      qtyDelta: -12.5,
+      qtyDelta: -12,
       reason: "adjustment",
       note: "Spill",
       user: `authtest-admin-${tag}`,

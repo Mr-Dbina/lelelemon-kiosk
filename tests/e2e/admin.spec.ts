@@ -143,8 +143,9 @@ test.describe("admin (Phase 6, real database)", () => {
     // FLOW-5: edit the Medium price.
     await page.getByRole("link", { name: "Prices" }).first().click();
     const price = page.getByLabel(`${DRINK} Medium price`);
-    await price.fill("49.999");
-    await expect(page.getByText("Enter a price like 49 or 49.50.").first()).toBeVisible();
+    // Numbers only: letters and a third decimal are dropped as typed.
+    await price.fill("4x9.999");
+    await expect(price).toHaveValue("49.99");
     await price.fill("55");
     await expect(page.getByText("1 unsaved change")).toBeVisible();
     await page.getByRole("button", { name: "Save changes" }).click();

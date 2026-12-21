@@ -1,6 +1,17 @@
 "use client";
 
-import { LayoutDashboard, Menu, Moon, Package, Receipt, Settings, Sun, Tag, X } from "lucide-react";
+import {
+  CupSoda,
+  LayoutDashboard,
+  Menu,
+  Moon,
+  Package,
+  Receipt,
+  Settings,
+  Sun,
+  Tag,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,6 +22,7 @@ import { LogoutButton } from "./logout-button";
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/inventory", label: "Inventory", icon: Package },
+  { href: "/admin/products", label: "Products", icon: CupSoda },
   { href: "/admin/prices", label: "Prices", icon: Tag },
   { href: "/admin/orders", label: "Orders", icon: Receipt },
   { href: "/admin/settings", label: "Settings", icon: Settings },

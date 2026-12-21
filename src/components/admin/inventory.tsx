@@ -1,14 +1,16 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, inputClass } from "@/components/ui/field";
+import { Field, inputClass, NumberField } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toast } from "@/components/ui/alert";
 import { rowClass, Table, Td, Th } from "@/components/ui/table";
-import type { InventoryRow } from "@/lib/admin/inventory";
+import { UNITS, type InventoryRow } from "@/lib/admin/inventory";
+import { parseWhole } from "@/lib/numeric";
 import { ApiError, sendJson, useApi } from "./api";
 import { formatDateTime, formatQty } from "./format";
 import { ErrorState, PageHeader, Pager } from "./states";
@@ -34,6 +36,13 @@ const REASONS = {
   void: "Void",
 } as const;
 type Dialog = { row: InventoryRow; reason: "stock_in" | "adjustment" };
+const REASON_OPTIONS = [
+  { value: "", label: "All reasons" },
+  ...Object.entries(REASONS).map(([value, label]) => ({ value, label })),
+];
+const UNIT_OPTIONS = UNITS.map((u) => ({ value: u, label: u }));
+/** Ingredient editor: null = closed, "new" = add, a row = edit. */
+type Editing = InventoryRow | "new" | null;
 
 // SCR-8 (US-9, FLOW-4): stock table, stock in / adjust dialog, movement log.
 export function Inventory({ highlight }: { highlight?: string }) {
@@ -44,6 +53,8 @@ export function Inventory({ highlight }: { highlight?: string }) {
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const [deleting, setDeleting] = useState<InventoryRow | null>(null);
 
   useEffect(() => {
     if (highlight && inventory.data)
@@ -57,7 +68,12 @@ export function Inventory({ highlight }: { highlight?: string }) {
 
   return (
     <>
-      <PageHeader title="Inventory" />
+      <PageHeader title="Inventory">
+        <Button variant="primary" className="min-h-11" onClick={() => setEditing("new")}>
+          <Plus aria-hidden className="size-4" strokeWidth={2} />
+          Add ingredient
+        </Button>
+      </PageHeader>
 
       <section aria-labelledby="stock-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -132,6 +148,24 @@ export function Inventory({ highlight }: { highlight?: string }) {
                       >
                         Adjust
                       </Button>
+                      <Button
+                        variant="ghost"
+                        className="min-h-11 min-w-11 px-2"
+                        aria-label={`Edit ${r.name}`}
+                        title="Edit"
+                        onClick={() => setEditing(r)}
+                      >
+                        <Pencil aria-hidden className="size-4" strokeWidth={1.5} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="min-h-11 min-w-11 px-2 text-low"
+                        aria-label={`Delete ${r.name}`}
+                        title="Delete"
+                        onClick={() => setDeleting(r)}
+                      >
+                        <Trash2 aria-hidden className="size-4" strokeWidth={1.5} />
+                      </Button>
                     </div>
                   </Td>
                 </tr>
@@ -153,24 +187,16 @@ export function Inventory({ highlight }: { highlight?: string }) {
           <h2 id="log-heading" className="font-display text-[22px] font-semibold">
             Movement log
           </h2>
-          <label className="flex w-full flex-col gap-1 text-sm font-medium sm:w-56">
-            Reason
-            <select
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                setPage(1);
-              }}
-              className={inputClass}
-            >
-              <option value="">All reasons</option>
-              {Object.entries(REASONS).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Reason"
+            value={reason}
+            options={REASON_OPTIONS}
+            onChange={(v) => {
+              setReason(v);
+              setPage(1);
+            }}
+            className="w-full sm:w-56"
+          />
         </div>
         {log.error && <ErrorState message={log.error} onRetry={log.reload} />}
         {!log.data ? (
@@ -227,6 +253,25 @@ export function Inventory({ highlight }: { highlight?: string }) {
           log.reload();
         }}
       />
+      <IngredientDialog
+        editing={editing}
+        onClose={() => setEditing(null)}
+        onSaved={(message) => {
+          setEditing(null);
+          setToast(message);
+          inventory.reload();
+          log.reload();
+        }}
+      />
+      <DeleteIngredientDialog
+        row={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          setToast(`${deleting?.name} deleted`);
+          setDeleting(null);
+          inventory.reload();
+        }}
+      />
       <Toast message={toast} onDone={() => setToast(null)} />
     </>
   );
@@ -256,9 +301,8 @@ function MovementDialog({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!dialog) return;
-    const qty = Number(amount);
-    if (!amount.trim() || !Number.isFinite(qty) || qty === 0)
-      return setError("Enter an amount other than 0.");
+    const qty = parseWhole(amount);
+    if (qty === null || qty === 0) return setError("Enter an amount other than 0.");
     if (stockIn && qty < 0) return setError("Stock in must be more than 0.");
     setPending(true);
     try {
@@ -288,11 +332,11 @@ function MovementDialog({
             Now: <span className="tabular-nums">{formatQty(dialog.row.stock)}</span>{" "}
             {dialog.row.unit}
           </p>
-          <Field
+          <NumberField
             label={stockIn ? "Amount received" : "Change"}
-            inputMode="decimal"
+            negative={!stockIn}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
             suffix={dialog.row.unit}
             error={error}
             hint={stockIn ? undefined : "Use a minus sign to remove stock, e.g. -250."}
@@ -313,6 +357,186 @@ function MovementDialog({
             </Button>
           </div>
         </form>
+      )}
+    </Sheet>
+  );
+}
+
+const errorText = (err: unknown) =>
+  err instanceof ApiError ? (err.details[0]?.message ?? err.message) : String(err);
+
+function IngredientDialog({
+  editing,
+  onClose,
+  onSaved,
+}: {
+  editing: Editing;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const isNew = editing === "new";
+  const row = editing === "new" ? null : editing;
+  const [name, setName] = useState("");
+  const [unit, setUnit] = useState("");
+  const [threshold, setThreshold] = useState("");
+  const [stock, setStock] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    setName(row?.name ?? "");
+    setUnit(row?.unit ?? "");
+    setThreshold(row ? String(row.threshold) : "");
+    setStock("");
+    setErrors({});
+  }, [editing, row]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const lowThreshold = parseWhole(threshold);
+    const initialStock = stock.trim() ? parseWhole(stock) : 0;
+    const found: Record<string, string> = {};
+    if (!name.trim()) found.name = "Enter a name.";
+    if (!unit) found.unit = "Pick a unit.";
+    if (lowThreshold === null) found.lowThreshold = "Enter a whole number, 0 or more.";
+    if (initialStock === null) found.initialStock = "Enter a whole number, 0 or more.";
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setPending(true);
+    try {
+      const body = { name, unit, lowThreshold };
+      if (isNew) await sendJson("/api/v1/admin/inventory", "POST", { ...body, initialStock });
+      else await sendJson(`/api/v1/admin/inventory/${row!.id}`, "PATCH", body);
+      onSaved(isNew ? `${name.trim()} added` : `${name.trim()} updated`);
+    } catch (err) {
+      const fields = err instanceof ApiError ? err.details : [];
+      setErrors(
+        fields.length > 0
+          ? Object.fromEntries(fields.map((f) => [f.field, f.message]))
+          : { form: errorText(err) },
+      );
+    }
+    setPending(false);
+  }
+
+  return (
+    <Sheet
+      open={editing !== null}
+      onClose={onClose}
+      placement="center"
+      title={isNew ? "Add ingredient" : `Edit ${row?.name ?? ""}`}
+    >
+      {editing && (
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Field
+            label="Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={120}
+            error={errors.name}
+            autoFocus
+          />
+          <Select
+            label="Unit"
+            value={unit}
+            options={UNIT_OPTIONS}
+            onChange={setUnit}
+            placeholder="Pick a unit"
+            error={errors.unit}
+          />
+          <NumberField
+            label="Low-stock threshold"
+            value={threshold}
+            onValueChange={setThreshold}
+            suffix={unit || undefined}
+            hint="Shown as Low at or below this amount."
+            error={errors.lowThreshold}
+          />
+          {isNew && (
+            <NumberField
+              label="Opening stock (optional)"
+              value={stock}
+              onValueChange={setStock}
+              suffix={unit || undefined}
+              hint="Recorded as a stock in. Leave empty for 0."
+              error={errors.initialStock}
+            />
+          )}
+          {errors.form && (
+            <p role="alert" className="text-sm text-low">
+              {errors.form}
+            </p>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button className="min-h-11" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" className="min-h-11" loading={pending}>
+              {isNew ? "Add ingredient" : "Save changes"}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+function DeleteIngredientDialog({
+  row,
+  onClose,
+  onDeleted,
+}: {
+  row: InventoryRow | null;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+  useEffect(() => setError(undefined), [row]);
+
+  async function remove() {
+    if (!row) return;
+    setPending(true);
+    try {
+      await sendJson(`/api/v1/admin/inventory/${row.id}`, "DELETE", {});
+      onDeleted();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setPending(false);
+  }
+
+  return (
+    <Sheet
+      open={row !== null}
+      onClose={onClose}
+      placement="center"
+      dismissible={false}
+      title="Delete ingredient"
+    >
+      {row && (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm">
+            Delete {row.name}? Ingredients used in a recipe, by an add-on, or with stock history are
+            kept and can&rsquo;t be deleted.
+          </p>
+          {error && (
+            <p role="alert" className="text-sm text-low">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button className="min-h-11" onClick={onClose} disabled={pending}>
+              {error ? "Close" : "Cancel"}
+            </Button>
+            {!error && (
+              <Button variant="destructive" className="min-h-11" loading={pending} onClick={remove}>
+                Delete ingredient
+              </Button>
+            )}
+          </div>
+        </div>
       )}
     </Sheet>
   );

@@ -7,6 +7,7 @@ import { inputClass } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rowClass, Table, Td, Th } from "@/components/ui/table";
 import { parsePesos } from "@/lib/money";
+import { sanitizeNumber } from "@/lib/numeric";
 import { ApiError, sendJson, useApi } from "./api";
 import { ErrorState, PageHeader } from "./states";
 
@@ -98,7 +99,10 @@ export function Prices() {
             aria-label={label}
             inputMode="decimal"
             value={value}
-            onChange={(e) => setDraft((d) => ({ ...d, [p.id]: e.target.value }))}
+            onChange={(e) =>
+              setDraft((d) => ({ ...d, [p.id]: sanitizeNumber(e.target.value, { decimals: 2 }) }))
+            }
+            autoComplete="off"
             aria-invalid={bad}
             aria-describedby={bad ? `${p.id}-error` : undefined}
             className={`${inputClass} text-right tabular-nums`}
