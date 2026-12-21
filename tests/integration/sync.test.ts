@@ -89,6 +89,8 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
   type Opts = {
     qty?: number;
     addonIds?: string[];
+    /** Add-on price snapshots; defaults to current prices. null omits the field (Phase 4 payload). */
+    addonPrices?: number[] | null;
     total?: number;
     cash?: number | null;
     change?: number | null;
@@ -100,10 +102,9 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
   function makeOrder(o: Opts = {}) {
     const qty = o.qty ?? 1;
     const addonIds = o.addonIds ?? [];
-    const addonSum = addonIds.reduce(
-      (s, id) => s + (addons.find((a) => a.id === id)?.priceCentavos ?? 0),
-      0,
-    );
+    const current = addonIds.map((id) => addons.find((a) => a.id === id)?.priceCentavos ?? 0);
+    const prices = o.addonPrices === undefined ? current : o.addonPrices;
+    const addonSum = (prices ?? current).reduce((s, p) => s + p, 0);
     const total = o.total ?? (variant.priceCentavos + addonSum) * qty;
     const method = o.method ?? "CASH";
     const cash = o.cash !== undefined ? o.cash : method === "CASH" ? total : null;
@@ -123,6 +124,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
           qty,
           unitPriceCentavos: variant.priceCentavos,
           addonIds,
+          ...(prices === null ? {} : { addonPricesCentavos: prices }),
         },
       ],
       // Deliberately wrong: the server must ignore client movements and use its recipes.
@@ -307,6 +309,59 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
       expect([stored.totalCentavos, stored.cashReceivedCentavos, stored.changeCentavos]).toEqual([
         9800, 10000, 200,
       ]);
+    });
+
+    it("FR-20: an add-on price snapshot older than the DB price is accepted, stored and drives stock", async () => {
+      const addon = addons[0]!;
+      const oldPrice = addon.priceCentavos + 500; // price at sale time, edited on the server since
+      const order = makeOrder({ qty: 2, addonIds: [addon.id], addonPrices: [oldPrice] });
+      expect(order.totalCentavos).toBe((variant.priceCentavos + oldPrice) * 2);
+
+      const { json } = await push({ orders: [order] });
+      expect(json).toEqual({ accepted: [order.id], duplicates: [], rejected: [] });
+
+      const stored = await db.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: { items: { include: { addons: true } }, stockMovements: true },
+      });
+      expect(stored.totalCentavos).toBe(order.totalCentavos);
+      expect(stored.items[0]!.addons.map((a) => a.priceCentavos)).toEqual([oldPrice]);
+      const addonMove = stored.stockMovements.find((m) => m.ingredientId === addon.ingredientId);
+      const recipeQty = variant.recipes
+        .filter((r) => r.ingredientId === addon.ingredientId)
+        .reduce((s, r) => s + r.qty, 0);
+      expect(addonMove?.qtyDelta.toNumber()).toBe(-(recipeQty + addon.qtyPerAddon) * 2);
+      expect(stored.stockMovements).toHaveLength(
+        new Set([...variant.recipes.map((r) => r.ingredientId), addon.ingredientId]).size,
+      );
+    });
+
+    it("add-on snapshots: tampered totals, bad prices and mismatched lengths are rejected; Phase 4 payloads use server prices", async () => {
+      const addon = addons[0]!;
+      const snap = addon.priceCentavos + 500;
+      const tampered = makeOrder({
+        addonIds: [addon.id],
+        addonPrices: [snap],
+        total: variant.priceCentavos + snap - 1,
+      });
+      const negative = makeOrder({ addonIds: [addon.id], addonPrices: [-1] });
+      const fractional = makeOrder({ addonIds: [addon.id], addonPrices: [10.5] });
+      const mismatched = makeOrder({ addonIds: [addon.id], addonPrices: [snap, snap] });
+      const legacy = makeOrder({ addonIds: [addon.id], addonPrices: null });
+      const { json } = await push({
+        orders: [tampered, negative, fractional, mismatched, legacy],
+      });
+      expect(json.accepted).toEqual([legacy.id]);
+      expect(json.rejected).toEqual([
+        expect.objectContaining({ id: tampered.id, code: "TOTAL_MISMATCH" }),
+        expect.objectContaining({ id: negative.id, code: "VALIDATION_ERROR" }),
+        expect.objectContaining({ id: fractional.id, code: "VALIDATION_ERROR" }),
+        expect.objectContaining({ id: mismatched.id, code: "VALIDATION_ERROR" }),
+      ]);
+      const stored = await db.orderItemAddon.findMany({
+        where: { orderItem: { orderId: legacy.id } },
+      });
+      expect(stored.map((a) => a.priceCentavos)).toEqual([addon.priceCentavos]);
     });
 
     it("FAIL-10: unknown references and malformed orders are rejected alone; the rest of the batch is accepted", async () => {

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { logger } from "@/lib/logger";
 import { MAX_CENTAVOS } from "@/lib/money";
 import { getStockLevels, saleMovements } from "@/lib/stock";
 import { toStockCatalog } from "./availability";
@@ -89,16 +90,24 @@ export const orderSchema = z.object({
   changeCentavos: centavos.nullable(),
   items: z
     .array(
-      z.object({
-        id: uuid,
-        variantId: uuid,
-        qty: z.number().int().min(1).max(100),
-        unitPriceCentavos: centavos,
-        addonIds: z
-          .array(uuid)
-          .max(10)
-          .refine((ids) => new Set(ids).size === ids.length, "duplicate add-on"),
-      }),
+      z
+        .object({
+          id: uuid,
+          variantId: uuid,
+          qty: z.number().int().min(1).max(100),
+          unitPriceCentavos: centavos,
+          addonIds: z
+            .array(uuid)
+            .max(10)
+            .refine((ids) => new Set(ids).size === ids.length, "duplicate add-on"),
+          // Add-on price snapshots, same order as addonIds. Optional only for Phase 4 outbox rows queued
+          // before it existed: those fall back to the current server price.
+          addonPricesCentavos: z.array(centavos).max(10).optional(),
+        })
+        .refine(
+          (i) => !i.addonPricesCentavos || i.addonPricesCentavos.length === i.addonIds.length,
+          "add-on prices must match add-ons",
+        ),
     )
     .min(1)
     .max(100),
@@ -127,7 +136,9 @@ type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
 /** Lookups built once per request from the active catalog. */
 function indexCatalog(catalog: Catalog) {
   const variants = new Map(
-    catalog.products.flatMap((p) => p.variants.map((v) => [v.id, { name: p.name, size: v.size }])),
+    catalog.products.flatMap((p) =>
+      p.variants.map((v) => [v.id, { name: p.name, size: v.size, priceCentavos: v.priceCentavos }]),
+    ),
   );
   return {
     variants,
@@ -139,7 +150,11 @@ function indexCatalog(catalog: Catalog) {
 
 type Order = z.infer<typeof orderSchema>;
 
-/** Business checks of API-1 (FR-22). Throws Reject; returns the server-priced add-ons and movements. */
+/** Add-on price snapshot for item i, add-on k (falls back to the server price for legacy payloads). */
+const addonPrice = (i: Order["items"][number], k: number, index: ReturnType<typeof indexCatalog>) =>
+  i.addonPricesCentavos?.[k] ?? index.addons.get(i.addonIds[k]!)!.priceCentavos;
+
+/** Business checks of API-1 (FR-22). Throws Reject; returns the server-recomputed movements. */
 function check(order: Order, index: ReturnType<typeof indexCatalog>) {
   const known =
     order.items.every(
@@ -148,17 +163,41 @@ function check(order: Order, index: ReturnType<typeof indexCatalog>) {
   if (!known)
     throw new Reject("UNKNOWN_REFERENCE", "Order references an unknown or inactive item.");
 
-  // Item price is the snapshot taken when the drink was added (FR-20); add-on prices come from the server.
+  // Item and add-on prices are the snapshots taken when the drink was added (FR-20), so an offline
+  // price edit never rejects a paid order. The server still recomputes the total from them.
   const total = order.items.reduce(
     (sum, i) =>
       sum +
-      (i.unitPriceCentavos +
-        i.addonIds.reduce((s, a) => s + index.addons.get(a)!.priceCentavos, 0)) *
+      (i.unitPriceCentavos + i.addonIds.reduce((s, _, k) => s + addonPrice(i, k, index), 0)) *
         i.qty,
     0,
   );
   if (total !== order.totalCentavos)
     throw new Reject("TOTAL_MISMATCH", "Order total does not match its items.");
+
+  // Ids and centavos only: no payment or customer data.
+  const warnDiff = (kind: string, refId: string, snapshot: number, current: number) => {
+    if (snapshot !== current)
+      logger.warn("sync price snapshot differs", {
+        route: "/api/v1/sync/orders",
+        orderId: order.id,
+        kind,
+        refId,
+        snapshotCentavos: snapshot,
+        currentCentavos: current,
+      });
+  };
+  for (const i of order.items) {
+    warnDiff(
+      "item",
+      i.variantId,
+      i.unitPriceCentavos,
+      index.variants.get(i.variantId)!.priceCentavos,
+    );
+    i.addonIds.forEach((a, k) =>
+      warnDiff("addon", a, addonPrice(i, k, index), index.addons.get(a)!.priceCentavos),
+    );
+  }
 
   const { cashReceivedCentavos: cash, changeCentavos: change } = order;
   const cashOk =
@@ -214,10 +253,12 @@ async function pushOrder(
       }),
     });
     const addons = order.items.flatMap((i) =>
-      i.addonIds.map((addonId) => {
-        const a = index.addons.get(addonId)!;
-        return { orderItemId: i.id, addonId, addonName: a.name, priceCentavos: a.priceCentavos };
-      }),
+      i.addonIds.map((addonId, k) => ({
+        orderItemId: i.id,
+        addonId,
+        addonName: index.addons.get(addonId)!.name,
+        priceCentavos: addonPrice(i, k, index),
+      })),
     );
     if (addons.length > 0) await tx.orderItemAddon.createMany({ data: addons });
     // Sales are recorded even if they take stock below zero: the drink was already handed over.

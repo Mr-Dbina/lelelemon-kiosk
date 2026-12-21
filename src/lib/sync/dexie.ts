@@ -53,6 +53,8 @@ export type OrderPayload = {
     qty: number;
     unitPriceCentavos: number;
     addonIds: string[];
+    /** Add-on price snapshots, same order as addonIds. Absent on Phase 4 rows. */
+    addonPricesCentavos?: number[];
   }[];
   movements: { ingredientId: string; qtyDelta: number; reason: "sale" }[];
 };
