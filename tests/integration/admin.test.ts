@@ -149,10 +149,18 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
 
   function req(
     url: string,
-    init: { method?: string; body?: unknown; cookie?: string | null } = {},
+    init: {
+      method?: string;
+      body?: unknown;
+      cookie?: string | null;
+      headers?: Record<string, string>;
+    } = {},
   ) {
     const cookie = init.cookie === undefined ? token : init.cookie;
-    const headers: Record<string, string> = cookie ? { cookie: `${SESSION_COOKIE}=${cookie}` } : {};
+    const headers: Record<string, string> = {
+      ...init.headers,
+      ...(cookie ? { cookie: `${SESSION_COOKIE}=${cookie}` } : {}),
+    };
     let body: BodyInit | undefined;
     if (init.body instanceof FormData) body = init.body;
     else if (init.body !== undefined) {
@@ -284,6 +292,55 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       expect(forced.status, url).toBe(403);
       expect(forced.json.error.code).toBe("PASSWORD_CHANGE_REQUIRED");
     }
+    expect(await version()).toBe(before);
+  });
+
+  it("SEC-7: mutating admin handlers 403 a cross-origin request; same-origin and signed-out keep their answers", async () => {
+    const account = await import("@/app/api/v1/admin/account/route");
+    const id = randomUUID();
+    const cases: [(r: NextRequest, c: never) => Promise<Response>, string, string][] = [
+      [routes.movements.POST, "POST", "/api/v1/admin/inventory/movements"],
+      [routes.prices.PATCH, "PATCH", "/api/v1/admin/prices"],
+      [routes.settings.PATCH, "PATCH", "/api/v1/admin/settings"],
+      [routes.qr.POST, "POST", "/api/v1/admin/settings/qr"],
+      [routes.qr.DELETE, "DELETE", "/api/v1/admin/settings/qr"],
+      [routes.void.POST, "POST", `/api/v1/admin/orders/${id}/void`],
+      [account.POST, "POST", "/api/v1/admin/account"],
+    ];
+    const evil = { origin: "https://evil.example" };
+    const before = await version();
+    for (const [handler, method, url] of cases) {
+      const blocked = await call(handler, url, { method, body: {}, headers: evil, params: { id } });
+      expect(blocked, url).toEqual({
+        status: 403,
+        json: {
+          success: false,
+          data: null,
+          error: { code: "FORBIDDEN_ORIGIN", message: expect.any(String), details: [] },
+        },
+      });
+      const site = await call(handler, url, {
+        method,
+        body: {},
+        headers: { "sec-fetch-site": "cross-site" },
+        params: { id },
+      });
+      expect(site.status, url).toBe(403);
+      // Auth runs first, so signed-out is still 401 whatever the Origin.
+      const anon = await call(handler, url, { method, body: {}, cookie: null, headers: evil });
+      expect(anon.status, url).toBe(401);
+    }
+    // Same origin passes the check and reaches validation.
+    const same = await call(routes.prices.PATCH, "/api/v1/admin/prices", {
+      method: "PATCH",
+      body: {},
+      headers: { origin: "http://localhost", "sec-fetch-site": "same-origin" },
+    });
+    expect(same.status).toBe(400);
+    expect(same.json.error.code).toBe("VALIDATION_ERROR");
+    // GET is never origin-checked.
+    const read = await call(routes.prices.GET, "/api/v1/admin/prices", { headers: evil });
+    expect(read.status).toBe(200);
     expect(await version()).toBe(before);
   });
 

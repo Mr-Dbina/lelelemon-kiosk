@@ -1,5 +1,10 @@
 import { z } from "zod";
+import { clockSkewMs } from "./clock";
 import { getMeta, setMeta, type KioskDB } from "./dexie";
+
+// Zod's JIT probes `new Function`, which the CSP (no 'unsafe-eval') blocks and reports as a
+// violation. The interpreter is fast enough for these payloads.
+z.config({ jitless: true });
 
 // Client for API-2 (GET /api/v1/sync/catalog).
 // The kiosk key comes only from SCR-12 input stored in meta.appKey; never logged, never in env.
@@ -55,7 +60,7 @@ export type CatalogResponse = z.infer<typeof catalogResponseSchema>;
 export type FullCatalog = Extract<CatalogResponse, { changed: true }>;
 
 export type FetchResult =
-  | { status: "ok"; data: CatalogResponse }
+  | { status: "ok"; data: CatalogResponse; skewMs: number | null }
   | { status: "unauthorized" }
   | { status: "offline" }
   | { status: "error" };
@@ -75,8 +80,9 @@ export async function fetchCatalog(key: string, version?: number): Promise<Fetch
   }
   if (res.status === 401) return { status: "unauthorized" };
   if (!res.ok) return { status: "error" };
+  const skewMs = clockSkewMs(res.headers.get("date"));
   const parsed = catalogResponseSchema.safeParse(await res.json().catch(() => null));
-  return parsed.success ? { status: "ok", data: parsed.data } : { status: "error" };
+  return parsed.success ? { status: "ok", data: parsed.data, skewMs } : { status: "error" };
 }
 
 /** Replaces catalog, stock snapshot and settings in one transaction. Cart, outbox and local movements are untouched. */
@@ -148,6 +154,8 @@ export async function refreshCatalog(db: KioskDB): Promise<RefreshResult> {
     return "unauthorized";
   }
   if (result.status !== "ok") return result.status;
+  // FAIL-12: refreshed only on a good response, so offline never raises or clears the banner.
+  await setMeta(db, "clockSkewMs", result.skewMs);
   if (!result.data.changed) {
     await storeStock(db, result.data.stock);
     return "unchanged";

@@ -2,6 +2,7 @@ import argon2 from "argon2";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { rejectCrossOrigin } from "@/lib/api/origin";
 import { fail } from "@/lib/api/responses";
 import { SESSION_COOKIE, readSession } from "@/lib/auth-token";
 import { db } from "@/lib/db";
@@ -102,14 +103,15 @@ export async function requireAdminPage(opts: { allowForced?: boolean } = {}): Pr
 
 /**
  * Route-handler guard for /api/v1/admin/* (SEC-8, defense in depth behind middleware): DB-checked
- * session, and 403 while a password change is pending (SEC-14). Returns the user or an error Response.
+ * session, and 403 while a password change is pending (SEC-14), then the SEC-7 Origin check on
+ * mutating methods (after auth, so signed-out stays 401). Returns the user or an error Response.
  */
-export async function requireAdminApi(req: {
-  cookies: { get(name: string): { value: string } | undefined };
-}): Promise<SessionUser | Response> {
+export async function requireAdminApi(
+  req: Request & { cookies: { get(name: string): { value: string } | undefined } },
+): Promise<SessionUser | Response> {
   const user = await getSessionUser(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return fail(401, "UNAUTHORIZED", "Sign in to continue.");
   if (user.mustChangePassword)
     return fail(403, "PASSWORD_CHANGE_REQUIRED", "Change your password before continuing.");
-  return user;
+  return rejectCrossOrigin(req) ?? user;
 }

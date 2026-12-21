@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireKioskKey } from "@/lib/api/kiosk-auth";
+import { limitSync } from "@/lib/api/rate-limit";
 import { loadCatalog, loadStock } from "@/lib/sync/server";
 import type { CatalogResponse } from "@/lib/sync/catalog";
 
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 // (src/lib/sync/catalog.ts). Stock is returned even when the catalog version is unchanged, since every
 // sale and restock moves it without bumping the version.
 export async function GET(req: Request) {
-  const denied = requireKioskKey(req);
+  const denied = requireKioskKey(req) ?? limitSync(req);
   if (denied) return denied;
 
   const { catalogVersion: version } = await db.settings.findUniqueOrThrow({

@@ -1,0 +1,42 @@
+# Doc 2 Section 5.4 "Check" stage, secret-free: lint, typecheck, unit tests, build, bundle key check,
+# dependency audit. Integration (Neon) and Playwright E2E need real secrets and run locally until
+# Phase 9 adds them. The env values below are dummies so the build and the bundle scan can run;
+# nothing here connects to a database.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      AUTH_SECRET: ci-dummy-auth-secret-not-used-anywhere-000
+      KIOSK_API_KEY: ci-dummy-kiosk-key-0000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit tests (no database)
+        run: npx vitest run tests/unit
+      - run: npm run build
+      - run: npm run check:kiosk-key
+      - run: npm audit --audit-level=high

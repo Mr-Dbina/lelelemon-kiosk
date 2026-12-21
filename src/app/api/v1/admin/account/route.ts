@@ -2,6 +2,7 @@ import argon2 from "argon2";
 import { Prisma } from "@prisma/client";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
+import { rejectCrossOrigin } from "@/lib/api/origin";
 import { fail, ok } from "@/lib/api/responses";
 import { getSessionUser, hashPassword, usernameSchema } from "@/lib/auth";
 import { SESSION_COOKIE, sessionCookie, signSession } from "@/lib/auth-token";
@@ -24,6 +25,8 @@ const bodySchema = z
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) return fail(401, "UNAUTHORIZED", "Sign in to continue.");
+  const crossOrigin = rejectCrossOrigin(req);
+  if (crossOrigin) return crossOrigin;
 
   const body = bodySchema.safeParse(await req.json().catch(() => null));
   if (!body.success) {

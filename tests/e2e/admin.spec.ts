@@ -201,6 +201,97 @@ test.describe("admin (Phase 6, real database)", () => {
     await expect(page).toHaveURL(/\/admin\/login/);
     await kioskContext.close();
   });
+
+  test("Phase 7: CSP-clean admin, phone drawer focus trap, reachable View at 390 px", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    await page.exposeFunction("__cspViolation", (v: string) => errors.push(`csp: ${v}`));
+    await page.addInitScript(() =>
+      document.addEventListener("securitypolicyviolation", (e) =>
+        (window as unknown as { __cspViolation: (v: string) => void }).__cspViolation(
+          `${e.violatedDirective} ${e.blockedURI}`,
+        ),
+      ),
+    );
+
+    // Dashboard (Recharts) and Settings (QR data URL from the first test) under the CSP. The first
+    // test's price, QR and void calls already prove same-origin browser mutations pass SEC-7.
+    // One paid sale through the real API-1 so the dashboard draws its Recharts chart (the first
+    // test voided its order). afterAll deletes it with the other orders synced in this run.
+    const id = randomUUID();
+    const push = await page.request.post("/api/v1/sync/orders", {
+      headers: { "x-kiosk-key": KIOSK_KEY },
+      data: {
+        orders: [
+          {
+            id,
+            createdAtClient: new Date().toISOString(),
+            paymentMethod: "GCASH",
+            totalCentavos: 5500,
+            cashReceivedCentavos: null,
+            changeCentavos: null,
+            items: [
+              {
+                id: randomUUID(),
+                variantId: variant.id,
+                qty: 1,
+                unitPriceCentavos: 5500,
+                addonIds: [],
+              },
+            ],
+            movements: [],
+          },
+        ],
+      },
+    });
+    expect(await push.json()).toEqual({ accepted: [id], duplicates: [], rejected: [] });
+
+    await signIn(page);
+    await expect(page.locator(".recharts-wrapper")).toBeVisible();
+    const settingsRes = await page.goto("/admin/settings");
+    expect(settingsRes!.headers()["content-security-policy"]).toContain("img-src 'self' data:");
+    const qr = page.getByRole("img", { name: "Current GCash QR code" });
+    await expect(qr).toBeVisible();
+    expect(await qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/orders");
+    const view = page.getByRole("button", { name: /^View order #/ }).first();
+    await expect(view).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+
+    // Drawer: focus moves in, Tab and Shift+Tab wrap, Escape and backdrop close, focus returns.
+    const trigger = page.getByRole("banner").getByRole("button", { name: "Open menu" });
+    const drawer = page.getByRole("complementary", { name: "Admin" });
+    await trigger.click();
+    const close = drawer.getByRole("button", { name: "Close menu" });
+    const signOut = drawer.getByRole("button", { name: "Sign out" });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(signOut).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await drawer.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(close).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(close).toBeFocused();
+    await page.mouse.click(380, 400); // backdrop, right of the 80% drawer
+    await expect(close).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    expect(errors).toEqual([]);
+  });
 });
 
 test("root redirects to the kiosk", async ({ page }) => {

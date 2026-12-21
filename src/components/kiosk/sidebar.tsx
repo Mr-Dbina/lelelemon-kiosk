@@ -69,6 +69,8 @@ export function Sidebar({
   onSeries,
   onChangeKey,
   onSyncNow,
+  rejectedCount,
+  onReviewRejected,
 }: {
   shopName: string;
   series: SeriesRow[];
@@ -76,6 +78,8 @@ export function Sidebar({
   onSeries: (id: string | null) => void;
   onChangeKey: () => void;
   onSyncNow: () => Promise<string>;
+  rejectedCount: number;
+  onReviewRejected: () => void;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -166,6 +170,18 @@ export function Sidebar({
           >
             Change key
           </Button>
+          {rejectedCount > 0 && (
+            <Button
+              size="kiosk"
+              onClick={() => {
+                setMenuOpen(false);
+                setSyncStatus(null);
+                onReviewRejected();
+              }}
+            >
+              Review rejected orders ({rejectedCount})
+            </Button>
+          )}
           <p role="status" className="min-h-6 text-base text-text-2">
             {syncStatus}
           </p>
