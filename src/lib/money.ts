@@ -21,6 +21,13 @@ export function calculateChange(totalCentavos: number, cashCentavos: number): nu
   return cashCentavos - totalCentavos;
 }
 
+/** Keypad entry of whole pesos -> centavos. Decimals, signs and amounts over MAX_CENTAVOS give null. */
+export function pesosToCentavos(input: string): number | null {
+  if (!/^\d{1,9}$/.test(input)) return null;
+  const centavos = Number(input) * 100;
+  return isCentavos(centavos) ? centavos : null;
+}
+
 const php = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 
 /** 4900 -> "₱49.00" */
