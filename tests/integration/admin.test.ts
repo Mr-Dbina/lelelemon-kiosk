@@ -26,6 +26,10 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     qr: await import("@/app/api/v1/admin/settings/qr/route"),
     orders: await import("@/app/api/v1/admin/orders/route"),
     void: await import("@/app/api/v1/admin/orders/[id]/void/route"),
+    products: await import("@/app/api/v1/admin/products/route"),
+    product: await import("@/app/api/v1/admin/products/[id]/route"),
+    productImage: await import("@/app/api/v1/admin/products/[id]/image/route"),
+    ingredient: await import("@/app/api/v1/admin/inventory/[id]/route"),
   };
   const catalogRoute = (await import("@/app/api/v1/sync/catalog/route")).GET;
   const ordersRoute = (await import("@/app/api/v1/sync/orders/route")).POST;
@@ -268,6 +272,15 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       [routes.qr.DELETE, "DELETE", "/api/v1/admin/settings/qr"],
       [routes.orders.GET, "GET", "/api/v1/admin/orders"],
       [routes.void.POST, "POST", `/api/v1/admin/orders/${id}/void`],
+      [routes.inventory.POST, "POST", "/api/v1/admin/inventory"],
+      [routes.ingredient.PATCH, "PATCH", `/api/v1/admin/inventory/${id}`],
+      [routes.ingredient.DELETE, "DELETE", `/api/v1/admin/inventory/${id}`],
+      [routes.products.GET, "GET", "/api/v1/admin/products"],
+      [routes.products.POST, "POST", "/api/v1/admin/products"],
+      [routes.product.PATCH, "PATCH", `/api/v1/admin/products/${id}`],
+      [routes.product.DELETE, "DELETE", `/api/v1/admin/products/${id}`],
+      [routes.productImage.POST, "POST", `/api/v1/admin/products/${id}/image`],
+      [routes.productImage.DELETE, "DELETE", `/api/v1/admin/products/${id}/image`],
     ];
     const before = await version();
     for (const [handler, method, url] of cases) {
