@@ -33,6 +33,8 @@ test.describe("admin (Phase 6, real database)", () => {
     updatedAt: Date;
     recipe: { ingredientId: string; name: string }[];
   };
+  /** True when stock can't make the drink at the start (a fresh DB); preview may already hold stock. */
+  let soldOutAtStart = true;
   let settings: {
     gcash_qr: Uint8Array | null;
     gcash_qr_mime: string | null;
@@ -59,6 +61,14 @@ test.describe("admin (Phase 6, real database)", () => {
       updatedAt: v.updatedAt,
       recipe: v.recipes.map((r) => ({ ingredientId: r.ingredientId, name: r.ingredient.name })),
     };
+    const stock = await db.stockMovement.groupBy({
+      by: ["ingredientId"],
+      where: { ingredientId: { in: v.recipes.map((r) => r.ingredientId) } },
+      _sum: { qtyDelta: true },
+    });
+    const onHand = (id: string) =>
+      stock.find((s) => s.ingredientId === id)?._sum.qtyDelta?.toNumber() ?? 0;
+    soldOutAtStart = v.recipes.some((r) => onHand(r.ingredientId) < r.qty.toNumber());
     settings = (
       await db.$queryRaw<(typeof settings)[]>`
         SELECT gcash_qr, gcash_qr_mime, catalog_version, updated_at FROM settings WHERE id = 1`
@@ -111,9 +121,9 @@ test.describe("admin (Phase 6, real database)", () => {
     await expect(page.getByRole("heading", { name: "Sales today" })).toBeVisible();
     await expect(page.getByText(/Last kiosk sync:/)).toBeVisible();
 
-    // Baseline stock is empty, so the kiosk shows the drink as not available.
+    // On an empty baseline the kiosk shows the drink as not available.
     await connectKiosk(kiosk, KIOSK_KEY);
-    await expect(drinkCard()).toContainText("Not available");
+    if (soldOutAtStart) await expect(drinkCard()).toContainText("Not available");
 
     // FLOW-4: stock in the first ingredient through the dialog, the rest through API-8.
     await page.getByRole("link", { name: "Inventory" }).first().click();

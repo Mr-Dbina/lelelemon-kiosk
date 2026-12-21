@@ -463,19 +463,22 @@ function ProductDialog({
                             placeholder="Ingredient"
                             className="min-w-0 flex-1"
                           />
-                          <input
-                            aria-label={`${SIZE_NAME[s]} ingredient ${n + 1} quantity`}
-                            inputMode="decimal"
-                            autoComplete="off"
-                            placeholder="Qty"
-                            value={l.qty}
-                            onChange={(e) =>
-                              setLine(s, l.key, {
-                                qty: sanitizeNumber(e.target.value, { decimals: 3 }),
-                              })
-                            }
-                            className={`${inputClass} w-24 text-right tabular-nums`}
-                          />
+                          {/* inputClass is w-full: the wrapper sets the width. */}
+                          <div className="w-24 shrink-0">
+                            <input
+                              aria-label={`${SIZE_NAME[s]} ingredient ${n + 1} quantity`}
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="Qty"
+                              value={l.qty}
+                              onChange={(e) =>
+                                setLine(s, l.key, {
+                                  qty: sanitizeNumber(e.target.value, { decimals: 3 }),
+                                })
+                              }
+                              className={`${inputClass} text-right tabular-nums`}
+                            />
+                          </div>
                           <span className="w-12 shrink-0 self-center text-sm text-text-2">
                             {unitOf(l.ingredientId)}
                           </span>
