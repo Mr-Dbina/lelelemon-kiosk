@@ -633,7 +633,7 @@ One modular monolith (Next.js) with two route groups and a shared `lib/`. Kiosk 
 | PWA | Serwist | Maintained Next.js service worker | next-pwa (unmaintained) | AI |
 | Backend | Next.js route handlers | Same deploy, typed shared logic | Express/Fastify (extra deploy) | AI |
 | Database | PostgreSQL on Neon + Prisma 6 | Free tier, serverless, typed client | MongoDB Atlas (weak relational integrity for ledger); SQLite cloud monthly cost | AI |
-| Auth | Auth.js v5 credentials + Argon2id | Session cookie, simple single admin | Custom JWT (more code to get wrong) | AI |
+| Auth | Auth.js v5 encrypted JWT session cookie + Argon2id (see ADR-8) | Session cookie, simple single admin | Custom JWT (more code to get wrong) | AI |
 | Charts | Recharts | Line chart, small bundle | Chart.js (heavier config) | AI |
 | Hosting | Vercel + Neon free tiers | Zero cost, HTTPS, previews | Fly.io (needs server always on) | User |
 | Package manager | npm | No extra tooling | pnpm (not installed everywhere) | AI |
@@ -736,6 +736,7 @@ Folder purpose: `app` routes and pages; `components` shared UI; `lib` domain and
 | ADR-5 | GCash QR stored in Postgres bytea | Avoid extra storage service | QR served by authenticated-free `/api/v1/sync/catalog` only with kiosk key |
 | ADR-6 | Server stores `created_at_client` and `synced_at` separately | Offline orders arrive late | Reports group by `created_at_client` converted to Asia/Manila |
 | ADR-7 | One app, two route groups, admin guard in middleware | Two surfaces share types | Kiosk routes excluded from auth; admin routes always checked |
+| ADR-8 | Auth.js v5 used only for its encrypted session cookie (`next-auth/jwt` encode/decode); no `[...nextauth]` route or Credentials provider | API-3 must return JSON 401 `INVALID_CREDENTIALS` / 429 `TOO_MANY_ATTEMPTS`, the Auth.js sign-in flow cannot, and a second login endpoint would skip the IP rate limit | API-3 verifies Argon2id, applies the lockout, and sets the cookie itself; edge middleware decrypts the cookie only; route handlers and admin pages re-check `session_version` against the DB |
 
 ---
 
@@ -1761,6 +1762,7 @@ erDiagram
 | must_change_password | BOOLEAN | NO | true | | forced change flag |
 | failed_attempts | INTEGER | NO | 0 | CHECK >= 0 | login lockout counter |
 | locked_until | TIMESTAMPTZ | YES | | | lockout end |
+| session_version | INTEGER | NO | 1 | | bumped on credential change; session tokens carry it and older tokens are rejected (MIG-6) |
 | created_at | TIMESTAMPTZ | NO | now() | | |
 | updated_at | TIMESTAMPTZ | NO | now() | | |
 
@@ -1774,6 +1776,7 @@ CREATE TABLE users (
   must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
   failed_attempts      INTEGER NOT NULL DEFAULT 0,
   locked_until         TIMESTAMPTZ,
+  session_version      INTEGER NOT NULL DEFAULT 1, -- added by MIG-6
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT ck_users_username CHECK (username ~ '^[a-z0-9_.-]{3,32}$'),
@@ -2291,6 +2294,7 @@ Application-level checks only; no row-level security (single admin, single kiosk
 | MIG-3 | 0003 | create_stock_movements | TBL-11, IDX-11 to IDX-15 (without `fk_movements_user_id`) | MIG-1, MIG-2 | Yes |
 | MIG-4 | 0004 | create_users_settings | TBL-1, TBL-12, IDX-1, `fk_movements_user_id` | MIG-3 | Yes |
 | MIG-5 | — | seed_reference | Seed 10.1, implemented as `prisma/seed.ts` (`npm run db:seed`), not a SQL migration: the admin needs env vars and Argon2id | MIG-1..4 | Yes (delete seeded rows, restore admin from env) |
+| MIG-6 | 0005 | add_session_version | TBL-1 `session_version INTEGER NOT NULL DEFAULT 1` (Phase 3: invalidates other sessions on credential change) | MIG-4 | Yes |
 
 ---
 
