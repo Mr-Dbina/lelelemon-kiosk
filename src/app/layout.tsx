@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { SwUpdatePrompt } from "@/components/ui/sw-update-prompt";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,10 +20,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {/* eslint-disable-next-line @next/next/no-sync-scripts */}
         <script src="/theme.js" />
       </head>
-      <body className="bg-page text-text">
-        {children}
-        <SwUpdatePrompt />
-      </body>
+      <body className="bg-page text-text">{children}</body>
     </html>
   );
 }

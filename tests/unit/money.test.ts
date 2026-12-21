@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assertCentavos, calculateChange, formatPhp, isCentavos, MAX_CENTAVOS } from "@/lib/money";
+import {
+  assertCentavos,
+  calculateChange,
+  formatPhp,
+  isCentavos,
+  MAX_CENTAVOS,
+  pesosToCentavos,
+} from "@/lib/money";
 
 describe("money", () => {
   it("formats centavos as pesos", () => {
@@ -15,6 +22,14 @@ describe("money", () => {
 
   it("rejects cash below total", () => {
     expect(() => calculateChange(9800, 9000)).toThrow(/less than total/);
+  });
+
+  it("parses keypad pesos to centavos, rejecting decimals and overflow", () => {
+    expect(pesosToCentavos("100")).toBe(10000);
+    expect(pesosToCentavos("0")).toBe(0);
+    expect(pesosToCentavos("100000")).toBe(MAX_CENTAVOS);
+    for (const bad of ["", "49.5", "-1", "1e3", "100001", " 1"])
+      expect(pesosToCentavos(bad)).toBeNull();
   });
 
   it("accepts only whole centavos in range", () => {

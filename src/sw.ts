@@ -17,9 +17,14 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
-    // API responses are never cached: sync and admin data must be live.
+    // API and admin responses are never cached: sync and admin data must be live,
+    // and defaultCache would otherwise store admin pages and RSC payloads.
     {
-      matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/api/"),
+      matcher: ({ url, sameOrigin }) =>
+        sameOrigin &&
+        (url.pathname.startsWith("/api/") ||
+          url.pathname === "/admin" ||
+          url.pathname.startsWith("/admin/")),
       handler: new NetworkOnly(),
     },
     ...defaultCache,
