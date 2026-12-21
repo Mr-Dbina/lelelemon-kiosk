@@ -97,5 +97,3 @@ export async function getRestock() {
     };
   });
 }
-
-export type RestockItem = Awaited<ReturnType<typeof getRestock>>[number];

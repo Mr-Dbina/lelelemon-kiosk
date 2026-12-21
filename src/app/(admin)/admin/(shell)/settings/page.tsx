@@ -24,7 +24,8 @@ export default async function SettingsPage({
           className="rounded border border-line bg-option-hover px-4 py-3 text-sm text-text"
         >
           <strong className="block font-semibold">Change your password to continue</strong>
-          You signed in with the default credentials. Set a new password before using the dashboard.
+          You signed in with the default credentials. Set a new username and password before using
+          the dashboard.
         </div>
       )}
       <section

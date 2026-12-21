@@ -99,5 +99,7 @@ body {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* An infinite 0.01ms spin still flickers every frame; stop after one pass. */
+    animation-iteration-count: 1 !important;
   }
 }

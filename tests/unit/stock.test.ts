@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { expandCart, isAvailable, netStock, saleMovements, sortRestock } from "@/lib/stock";
+import {
+  expandCart,
+  getStockLevels,
+  isAvailable,
+  netStock,
+  saleMovements,
+  sortRestock,
+} from "@/lib/stock";
 import { ADDON, INGREDIENT, VARIANT, stockCatalog } from "../fixtures/catalog";
 
 describe("recipe expansion", () => {
@@ -73,6 +80,21 @@ describe("availability", () => {
 
   it("treats an ingredient missing from the snapshot as zero", () => {
     expect(isAvailable(classicM, stockCatalog, {})).toBe(false);
+    expect(netStock({}, pendingSale)).toEqual({ [INGREDIENT.lemonadeBase]: -180 });
+  });
+});
+
+describe("getStockLevels", () => {
+  it("maps the SQL ledger sum per ingredient, a null sum counting as 0", async () => {
+    const db = {
+      stockMovement: {
+        groupBy: async () => [
+          { ingredientId: "a", _sum: { qtyDelta: { toNumber: () => 12.5 } } },
+          { ingredientId: "b", _sum: { qtyDelta: null } },
+        ],
+      },
+    } as unknown as Parameters<typeof getStockLevels>[0];
+    expect(await getStockLevels(db)).toEqual({ a: 12.5, b: 0 });
   });
 });
 
