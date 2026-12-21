@@ -42,6 +42,15 @@
   --bar-normal: #feb20a;
   --low: #b42318;
   --bar-low: #f44336;
+  /* Kiosk POS (additive): drink thumbnail backdrops, Charge CTA, elevated cart row. */
+  --pastel-1: #fff4b8;
+  --pastel-2: #e2f3cf;
+  --pastel-3: #fde1ea;
+  --pastel-4: #ddeefc;
+  --charge: #b0174f;
+  --charge-hover: #94113f;
+  --on-charge: #ffffff;
+  --shadow: rgba(31, 31, 28, 0.14);
 }
 
 /* Dark theme (alternative) — Doc 3 Part B Section 2.2. Brand and bars stay as light. */
@@ -61,6 +70,13 @@
   --high: #a5d65c;
   --normal: #f0c04a;
   --low: #ff8f84;
+  --pastel-1: #3a3520;
+  --pastel-2: #27331c;
+  --pastel-3: #3b222b;
+  --pastel-4: #1f2d3a;
+  --charge: #d0346c;
+  --charge-hover: #b82a5d;
+  --shadow: rgba(0, 0, 0, 0.55);
 }
 
 html {

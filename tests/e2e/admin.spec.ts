@@ -168,7 +168,7 @@ test.describe("admin (Phase 6, real database)", () => {
     await kiosk.reload();
     await expect(drinkCard()).toContainText("₱55.00");
     await addDrink(kiosk, DRINK, "Medium");
-    await kiosk.getByRole("button", { name: /Checkout/ }).click();
+    await kiosk.getByRole("button", { name: /^Charge/ }).click();
     await kiosk.getByRole("button", { name: "GCash", exact: true }).click();
     await expect(kiosk.getByRole("img", { name: "GCash QR code for payment" })).toBeVisible();
     await kiosk.getByRole("button", { name: "Payment received" }).click();

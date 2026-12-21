@@ -16,7 +16,7 @@ const withQr = {
 const pill = (page: Page) => page.getByTestId("sync-pill");
 
 async function checkout(page: Page, method: "Cash" | "GCash") {
-  await page.getByRole("button", { name: /Checkout/ }).click();
+  await page.getByRole("button", { name: /^Charge/ }).click();
   await page.getByRole("button", { name: method, exact: true }).click();
 }
 
@@ -67,7 +67,7 @@ test("TEST-15 + TEST-11 (queue only) + TEST-5: five orders offline, pending surv
   await addDrink(page, "Classic Sugar-Free Lemonade", "Large");
   await checkout(page, "Cash");
   await key(page, "4").click();
-  await expect(page.getByText("Cash is less than total")).toBeVisible();
+  await expect(page.getByTestId("short")).toHaveText("₱45.00");
   await expect(page.getByRole("button", { name: "Complete order" })).toBeDisabled();
   await key(page, "9").click();
   await expect(page.getByTestId("cash-display")).toHaveText("₱49.00");
@@ -96,11 +96,13 @@ test("TEST-15 + TEST-11 (queue only) + TEST-5: five orders offline, pending surv
 
   // 5. Quantity 2 from the cart, large bill.
   await addDrink(page, "Classic Sugar-Free Lemonade", "Medium");
-  await page.getByRole("button", { name: /Checkout/ }).click();
-  await page.getByRole("button", { name: "More Classic Sugar-Free Lemonade" }).click();
+  const order = page.getByRole("region", { name: "Order Menu" });
+  await order.getByRole("button", { name: /^Classic Sugar-Free Lemonade/ }).click();
+  await order.getByRole("button", { name: "More Classic Sugar-Free Lemonade" }).click();
   await expect(page.getByTestId("cart-total")).toHaveText("₱78.00");
-  await page.getByRole("button", { name: "Cash", exact: true }).click();
-  await page.getByRole("button", { name: "₱1000", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Charge/ })).toHaveText("Charge ₱78.00");
+  await checkout(page, "Cash");
+  await page.getByRole("button", { name: "₱1,000", exact: true }).click();
   await page.getByRole("button", { name: "Complete order" }).click();
   await expect(page.getByTestId("done-change")).toHaveText("₱922.00");
   await newOrder(page);
@@ -133,6 +135,63 @@ test("cart survives a reload and returns to the cart screen", async ({ page, con
   await connectKiosk(page);
   await addDrink(page, "Classic Sugar-Free Lemonade", "Medium", ["Nata de Coco"]);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Cart" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Order Menu" })).toBeVisible();
   await expect(page.getByTestId("cart-total")).toHaveText("₱49.00");
+});
+
+test("cash keypad shows live change with centavos and the done screen repeats it", async ({
+  page,
+  context,
+}) => {
+  await mockCatalog(context);
+  await connectKiosk(page);
+  await expect(page.getByRole("button", { name: /^Charge/ })).toBeDisabled();
+  await expect(page.getByText("Tap a drink to start an order")).toBeVisible();
+
+  // Clear-all needs a confirm; "Keep" leaves the order alone.
+  await addDrink(page, "Classic Sugar-Free Lemonade", "Medium");
+  await page.getByRole("button", { name: "Clear order" }).click();
+  await page.getByRole("button", { name: "Keep" }).click();
+  await expect(page.getByTestId("cart-total")).toHaveText("₱39.00");
+
+  await checkout(page, "Cash");
+  await expect(page.getByTestId("pay-total")).toHaveText("₱39.00");
+  await expect(page.getByTestId("short")).toHaveText("₱39.00");
+  await expect(page.getByRole("button", { name: "Complete order" })).toBeDisabled();
+
+  // "5", "0", ".", ".", "2", "5", "9": the second "." and a third decimal are ignored.
+  for (const k of ["5", "0", ".", ".", "2", "5", "9"]) await key(page, k).click();
+  await expect(page.getByTestId("cash-display")).toHaveText("₱50.25");
+  await expect(page.getByTestId("change")).toHaveText("₱11.25");
+
+  // Backspace, then a quick bill replaces the typed entry; Exact gives zero change.
+  await page.getByRole("button", { name: "Delete last digit" }).click();
+  await expect(page.getByTestId("cash-display")).toHaveText("₱50.20");
+  await page.getByRole("button", { name: "₱100", exact: true }).click();
+  await expect(page.getByTestId("change")).toHaveText("₱61.00");
+  await page.getByRole("button", { name: "Exact", exact: true }).click();
+  await expect(page.getByText("Exact amount · Change")).toBeVisible();
+  await expect(page.getByTestId("change")).toHaveText("₱0.00");
+
+  // Physical keyboard works too: clear "39.00" with Backspace, then type.
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace");
+  await expect(page.getByTestId("cash-display")).toHaveText("₱0.00");
+  await page.keyboard.type("40.5");
+  await expect(page.getByTestId("change")).toHaveText("₱1.50");
+
+  // API-1 is not mocked here: stay offline so the post-order sync cannot hit the real server.
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Complete order" }).click();
+  await expect(page.getByText("Order #1 saved")).toBeVisible();
+  await expect(page.getByTestId("done-total")).toHaveText("₱39.00");
+  await expect(page.getByTestId("done-cash")).toHaveText("₱40.50");
+  await expect(page.getByTestId("done-change")).toHaveText("₱1.50");
+  await page.getByRole("button", { name: "New order" }).click();
+  await expect(page.getByTestId("cart-total")).toHaveText("₱0.00");
+
+  // Clear-all with confirm empties the order.
+  await addDrink(page, "Classic Sugar-Free Lemonade", "Medium");
+  await page.getByRole("button", { name: "Clear order" }).click();
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await expect(page.getByText("Tap a drink to start an order")).toBeVisible();
 });

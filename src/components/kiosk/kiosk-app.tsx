@@ -3,19 +3,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatPhp } from "@/lib/money";
 import { getDb, getMeta, setMeta, type KioskDB } from "@/lib/sync/dexie";
 import type { SyncResult } from "@/lib/sync/engine";
-import type { CompletedOrder } from "@/lib/sync/order";
-import { CartScreen } from "./cart-screen";
+import { cartTotal, type CompletedOrder } from "@/lib/sync/order";
 import { DoneScreen } from "./done-screen";
 import { MenuScreen } from "./menu-screen";
-import { CashScreen, GcashScreen } from "./payment-screens";
+import { OrderPanel } from "./order-panel";
+import { PaymentScreen, type PayMethod } from "./payment-screens";
 import { SetupScreen } from "./setup-screen";
-import { TopBar } from "./top-bar";
+import { Sidebar, SyncStatus } from "./sidebar";
 import { useKioskData, useOnline, useSync } from "./use-kiosk-data";
 
-type Screen = "menu" | "cart" | "cash" | "gcash" | { done: CompletedOrder };
+type Screen = "menu" | PayMethod | { done: CompletedOrder };
+
+/** Matches Tailwind lg: the Order Menu is a side panel there and a drawer below it. */
+const WIDE = "(min-width: 1024px)";
 
 const syncMessages: Record<SyncResult, string> = {
   updated: "Menu updated",
@@ -33,6 +38,8 @@ export function KioskApp() {
   const [persistDenied, setPersistDenied] = useState(false);
   const [changingKey, setChangingKey] = useState(false);
   const [screen, setScreen] = useState<Screen>("menu");
+  const [seriesId, setSeriesId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const restored = useRef(false);
   const data = useKioskData(db);
   const online = useOnline();
@@ -71,11 +78,12 @@ export function KioskApp() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [pendingCount]);
 
-  // A reload with items in the cart returns to the cart (Part A Section 5).
+  // A reload with items in the cart returns to the cart (Part A Section 5): always visible when
+  // wide, so only the narrow drawer needs reopening.
   useEffect(() => {
     if (!data || restored.current) return;
     restored.current = true;
-    if (data.cart.length > 0) setScreen("cart");
+    if (data.cart.length > 0 && !matchMedia(WIDE).matches) setDrawerOpen(true);
   }, [data]);
 
   const toMenu = useCallback(() => setScreen("menu"), []);
@@ -129,48 +137,98 @@ export function KioskApp() {
       </main>
     );
 
+  const count = data.cart.reduce((s, c) => s + c.qty, 0);
+  const charge = () => {
+    setDrawerOpen(false);
+    setScreen("cash");
+  };
+
   return (
-    <div className="flex h-dvh flex-col bg-page">
-      <TopBar
+    <div className="flex h-dvh flex-col bg-page lg:flex-row">
+      <Sidebar
         shopName={data.settings.shopName}
-        online={online}
-        pendingCount={data.pendingCount}
-        rejectedCount={data.rejectedCount}
-        phase={phase}
+        series={data.series}
+        seriesId={seriesId}
+        onSeries={(id) => {
+          setSeriesId(id);
+          setScreen("menu");
+        }}
         onChangeKey={() => setChangingKey(true)}
         onSyncNow={syncNow}
       />
-      {persistDenied && (
-        <div className="flex items-center gap-3 border-b border-line bg-raised px-4 py-2 text-[13px] text-text-2">
-          <span className="flex-1">
-            This browser may clear saved orders when storage is low. Sync before closing the shop.
-          </span>
-          <Button variant="ghost" size="kiosk" onClick={() => setPersistDenied(false)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-      <main className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {persistDenied && (
+          <div className="flex items-center gap-3 border-b border-line bg-raised px-4 py-2 text-[13px] text-text-2">
+            <span className="flex-1">
+              This browser may clear saved orders when storage is low. Sync before closing the shop.
+            </span>
+            <Button variant="ghost" size="kiosk" onClick={() => setPersistDenied(false)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+        <main className="flex min-h-0 flex-1 flex-col">
+          {screen === "menu" && (
+            <MenuScreen
+              db={db}
+              data={data}
+              seriesId={seriesId}
+              status={
+                <SyncStatus
+                  online={online}
+                  pendingCount={data.pendingCount}
+                  rejectedCount={data.rejectedCount}
+                  phase={phase}
+                />
+              }
+            />
+          )}
+          {(screen === "cash" || screen === "gcash") && (
+            <PaymentScreen
+              db={db}
+              data={data}
+              method={screen}
+              onMethod={setScreen}
+              onBack={toMenu}
+              onDone={onDone}
+            />
+          )}
+          {typeof screen === "object" && <DoneScreen order={screen.done} onNew={toMenu} />}
+        </main>
         {screen === "menu" && (
-          <MenuScreen db={db} data={data} onCheckout={() => setScreen("cart")} />
+          <div className="border-t border-line bg-surface p-4 lg:hidden">
+            {count === 0 ? (
+              <p className="flex min-h-kiosk items-center text-base text-text-2">
+                Tap a drink to start.
+              </p>
+            ) : (
+              <Button
+                variant="primary"
+                size="kiosk"
+                className="w-full"
+                onClick={() => setDrawerOpen(true)}
+              >
+                {count} {count === 1 ? "item" : "items"} · {formatPhp(cartTotal(data.cart))} · View
+                order
+              </Button>
+            )}
+          </div>
         )}
-        {screen === "cart" && (
-          <CartScreen db={db} data={data} onBack={toMenu} onPay={(m) => setScreen(m)} />
-        )}
-        {screen === "cash" && (
-          <CashScreen db={db} data={data} onCancel={() => setScreen("cart")} onDone={onDone} />
-        )}
-        {screen === "gcash" && (
-          <GcashScreen
-            db={db}
-            data={data}
-            onCancel={() => setScreen("cart")}
-            onCash={() => setScreen("cash")}
-            onDone={onDone}
-          />
-        )}
-        {typeof screen === "object" && <DoneScreen order={screen.done} onNew={toMenu} />}
-      </main>
+      </div>
+      {screen === "menu" && (
+        <aside className="hidden w-[320px] shrink-0 border-l border-line bg-surface lg:flex xl:w-[360px]">
+          <OrderPanel db={db} data={data} onCharge={charge} />
+        </aside>
+      )}
+      <Sheet
+        open={drawerOpen && screen === "menu" && data.cart.length > 0}
+        onClose={() => setDrawerOpen(false)}
+        title="Order Menu"
+      >
+        <div className="-mx-6 -mb-6 flex max-h-[70dvh] flex-col">
+          <OrderPanel db={db} data={data} onCharge={charge} bare />
+        </div>
+      </Sheet>
     </div>
   );
 }
