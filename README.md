@@ -155,11 +155,11 @@ Hosting is Vercel (Next.js) with Neon PostgreSQL in Singapore. `vercel.json` pin
 
 ### Environments
 
-| Environment | URL                                  | Database                                        |
-| ----------- | ------------------------------------ | ----------------------------------------------- |
-| Local       | `http://localhost:3000`              | Dev/test Neon database (never production)       |
-| Preview     | `https://<branch>-*.vercel.app`      | `preview` branch of the production Neon project |
-| Production  | `https://lelelemon-kiosk.vercel.app` | `main` branch of the production Neon project    |
+| Environment | URL                                  | Database                                           |
+| ----------- | ------------------------------------ | -------------------------------------------------- |
+| Local       | `http://localhost:3000`              | Dev/test Neon database (never production)          |
+| Preview     | `https://<branch>-*.vercel.app`      | `preview` branch of the production Neon project    |
+| Production  | `https://lelelemon-kiosk.vercel.app` | `production` branch of the production Neon project |
 
 ### Vercel environment variables
 
@@ -196,7 +196,8 @@ Proxy notes: Vercel sets `x-forwarded-host` (used by the same-origin check, SEC-
 Migrations need the Neon **direct** URL (host without `-pooler`): `prisma migrate deploy` takes an
 advisory lock that the pooler's transaction mode does not keep. The schema reads only `DATABASE_URL`,
 so set it to the direct URL for this one PowerShell window. A variable set in the shell wins over
-`.env.local`.
+`.env.local`. In the production Neon project the root (Production) branch is named `production`,
+not `main`; Preview uses the `preview` branch.
 
 ```powershell
 $env:DATABASE_URL = Read-Host "Neon DIRECT url"   # paste; not saved to history
@@ -231,7 +232,7 @@ A fresh production database has `order_no` starting at 1 and **0 stock** for eve
 
 | Check                    | How                                                              | Expected                                                            |
 | ------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Health                   | `GET /api/v1/health`                                             | 200 `{"success":true,"data":{"status":"ok"}…}`                      |
+| Health                   | `GET /api/v1/health`                                             | 200 `{"success":true,"data":{"status":"ok"}…}` (no DB query)        |
 | Headers                  | `Invoke-WebRequest <url>/kiosk -Method Head` and read `.Headers` | CSP, `nosniff`, `DENY`, Referrer-Policy, Permissions-Policy, `Date` |
 | Root redirect            | Open `/`                                                         | Lands on `/kiosk`                                                   |
 | Kiosk offline sale       | Open `/kiosk`, enter key, go offline, sell one drink, go online  | Pending count goes to 0                                             |
@@ -240,6 +241,10 @@ A fresh production database has `order_no` starting at 1 and **0 stock** for eve
 | Stock-in                 | Admin > Inventory > Stock in                                     | Stock rises; drink becomes available on `/kiosk`                    |
 | Prices                   | Admin > Prices, save one price                                   | `/kiosk` shows it after the next catalog sync                       |
 | GCash QR                 | Admin > Settings, upload QR; kiosk GCash payment                 | QR shows (no CSP error in console)                                  |
+
+`/api/v1/health` does not query the database. To confirm the deployment reaches Neon, call the
+read-only `GET /api/v1/sync/catalog` with the `x-kiosk-key` header (200 with the seeded products), or
+connect the kiosk once.
 
 Run test sales on **Preview**. If a sale is ever made on Production before opening, void it in
 Admin > Orders with reason "smoke test" so the day's totals stay correct (orders are never deleted).
@@ -257,14 +262,14 @@ Admin > Orders with reason "smoke test" so the day's totals stay correct (orders
 Neon keeps point-in-time history. The window depends on the Neon plan (the free plan's window is
 shorter than the 7 days in the Blueprint); check Project > Settings > Storage.
 
-1. Neon Console > production project > Branches > Create branch, parent `main`, "Past data", pick a
-   time a few minutes ago. Name it `restore-test-YYYYMMDD`.
+1. Neon Console > production project > Branches > Create branch, parent `production`, "Past data",
+   pick a time a few minutes ago. Name it `restore-test-YYYYMMDD`.
 2. Copy that branch's connection string and run a read-only count against it (for example
    `npm run db:status` with `DATABASE_URL` set to it in a throwaway window, or the Neon SQL Editor:
    `SELECT count(*) FROM orders;`).
 3. Counts match what Production had at that time: restore works.
-4. Delete the test branch. For a real restore, use Neon "Restore" on `main` (it keeps a backup branch
-   of the state before the restore), then redeploy.
+4. Delete the test branch. For a real restore, use Neon "Restore" on `production` (it keeps a backup
+   branch of the state before the restore), then redeploy.
 
 ### Rollback test (Vercel Instant Rollback)
 
@@ -276,7 +281,7 @@ Test it on Preview or right after a harmless Production deploy, never during sal
    deployment can be rolled back to.
 
 Rollback changes code only. Database migrations are forward only; to undo one, apply its `down.sql`
-on a Neon branch first, then on `main`.
+on a Neon branch first, then on `production`.
 
 ### UptimeRobot (DEP-1)
 
@@ -316,7 +321,7 @@ pending count has been 0 at least once since. Then change the schema in a normal
 | Clock banner on kiosk          | Fix the tablet's date/time (automatic network time on).                                 |
 | Wrong stock                    | Admin > Inventory > adjust with a note.                                                 |
 | Lost admin password            | Run the seed (above) with `FORCE_RESET_ADMIN=true` set in that window only.             |
-| Bad data change                | Neon restore to a branch at the time before; compare; then restore `main`.              |
+| Bad data change                | Neon restore to a branch at the time before; compare; then restore `production`.        |
 
 ## Build progress
 
