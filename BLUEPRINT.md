@@ -836,6 +836,17 @@ Full table definitions, SQL, constraints, indexes: see Doc 4.
 **API-14: Void order**
 - `POST /api/v1/admin/orders/:id/void` — admin; body `{ reason }`; one transaction: `UPDATE orders SET status='VOIDED', voided_at=now(), void_reason=$2 WHERE id=$1 AND status='PAID' RETURNING id`; 0 rows → 409 ALREADY_VOIDED (or 404 NOT_FOUND if id absent), nothing else runs; then insert exact negations of the sale movements with `reason="void"`, `user_id` from session; unique partial index on `(order_id, ingredient_id, reason)` is the backstop against a second reversal.
 
+**Clarified in Phase 6 (v1.4), API-5 to API-14:**
+- Every handler re-checks the session against the DB (`requireAdminApi` in `src/lib/auth.ts`): 401 `UNAUTHORIZED` signed out, 403 `PASSWORD_CHANGE_REQUIRED` while `must_change_password` is set, so the guard does not rely on middleware alone (SEC-8). All responses use the standard envelope.
+- API-5 also returns `range`; `series` holds every day of the range (zero-filled, oldest first, ending today in Asia/Manila), and the "today" cards are its last entry. `restockTop` is the first 5 rows of API-6. Queries in `src/lib/admin/reporting.ts`; one shared `paidInRange` SQL filter (FAIL-9).
+- API-6 / API-7 status: `out` at or below 0 (negative after offline shortfalls), `low` at or below `low_threshold`, else `full`. `avgDailyUse` comes from sale movements of PAID orders sold in the last 7 days.
+- API-8: `qtyDelta` up to 3 decimals and at most 1,000,000 in size; unknown ingredient 404 `NOT_FOUND`. It writes one ledger row (ADR-1, no stored balance) and does not bump the catalog version, since API-2 always sends stock.
+- API-9: 50 rows per page, `{ movements, page, limit, total }`.
+- API-10: GET returns active series → products → variants plus active add-ons and the current `version`. PATCH rejects duplicate or unknown ids with 400 `VALIDATION_ERROR` and saves every price plus the version bump in one transaction.
+- API-11: GET also returns `gcashQr` (data URL or null) for the SCR-11 preview, to the signed-in admin only. PATCH `shopName` (1 to 120 chars, trimmed) bumps the catalog version, otherwise kiosks would never receive the new name. QR upload: multipart field `file`; declared type must be PNG/JPEG/WebP and match the magic bytes (SVG always refused); upload and DELETE return `{ version, gcashQr }`.
+- API-13: `?date=YYYY-MM-DD` (Manila day of `created_at_client`), `status=PAID|VOIDED`, `page`, `limit` (default 50, max 200); returns `{ orders, page, limit, total }` with items and add-ons from the stored snapshots.
+- API-14: body `reason` 1 to 500 chars; a non-UUID id is 404. Success 200 `{ id, status: "VOIDED", movementsReversed }`.
+
 **API-15: Health**
 - `GET /api/v1/health` — public; 200 `{ success: true, data: { status: "ok" }, error: null }`.
 
@@ -2166,7 +2177,7 @@ CREATE INDEX idx_movements_user_id ON stock_movements (user_id);
 | shop_name | VARCHAR(120) | NO | 'Lelelemon' | | |
 | gcash_qr | BYTEA | YES | | | PNG/JPEG/WebP ≤ 200 KB |
 | gcash_qr_mime | VARCHAR(32) | YES | | | |
-| catalog_version | INTEGER | NO | 1 | CHECK > 0 | increments on price/QR change |
+| catalog_version | INTEGER | NO | 1 | CHECK > 0 | increments on price, QR or shop name change (v1.4) |
 | created_at | TIMESTAMPTZ | NO | now() | | |
 | updated_at | TIMESTAMPTZ | NO | now() | | |
 
@@ -2277,7 +2288,7 @@ Application-level checks only; no row-level security (single admin, single kiosk
 | POL-6 | orders | UPDATE status | Admin | Void only, via API-14 |
 
 - **Database roles:** single Prisma connection; least privilege is enforced at the API layer.
-- **Sensitive columns:** `password_hash`, `gcash_qr` never selected by default; `password_hash` never serialized; `gcash_qr` only via API-2.
+- **Sensitive columns:** `password_hash`, `gcash_qr` never selected by default; `password_hash` never serialized; `gcash_qr` only via API-2 and, for the settings preview, API-11 GET to the signed-in admin (v1.4).
 
 ---
 
@@ -3219,6 +3230,7 @@ Likely next features (not approved, do not build): thermal receipt printing, GCa
 | 1.1 | 2026-12-20 | Failure review fixes written into owning docs: kiosk key moved out of bundle into SCR-12 setup (ADR-4, SEC-13, FR-21, TEST-16); server recomputes total and change (API-1, FR-22, TEST-17); atomic void update (API-14); per-order transactions with rejected list (API-1); seed refuses default password in production (SEC-14); availability re-check at completion (FAIL-5); FAIL-1 to FAIL-10 preventions expanded. |
 | 1.2 | 2026-12-20 | Owner decisions: add-ons nata and/or jelly on any drink (FR-2, US-1); all variants seeded ₱49/₱59; server assigns order_no, kiosk keeps a local display number (TBL-8, API-1, Phase 4); ingredient count 18; Honey Lemon Yakult uses honey; Vercel Hobby noted in A9; rate limit marked best-effort. |
 | 1.3 | 2026-12-21 | Phase 5 clarifications: API-2 `changed:false` carries the stock snapshot; API-1 contract details (bare success body, snapshot item price, duplicate-before-validation, per-order VALIDATION_ERROR, sales may take stock negative). Kiosk key check lives in `src/lib/api/kiosk-auth.ts` and the sync client in `src/lib/sync/engine.ts` (Phase 5 names `guards.ts` / `client.ts`). No migration needed: `order_no` BIGSERIAL, `settings.catalog_version` and `uq_movements_order_ingredient_reason` already exist. |
+| 1.4 | 2026-12-21 | Phase 6 clarifications to API-5..14 (Doc 2 Section 3.3): route-level admin guard, response details, API-11 GET returns the QR for the preview, shop name changes bump `catalog_version` (TBL-12, POL note). Recharts added for the SCR-7 chart (already the chosen charting library in Doc 2 Section 2.4). No migration needed. |
 
 ## 9. Links
 

@@ -5,6 +5,7 @@ import {
   formatPhp,
   isCentavos,
   MAX_CENTAVOS,
+  parsePesos,
   pesosToCentavos,
 } from "@/lib/money";
 
@@ -39,5 +40,15 @@ describe("money", () => {
       expect(isCentavos(bad)).toBe(false);
     expect(() => assertCentavos(49.5, "price")).toThrow(/price/);
     expect(() => formatPhp(-100)).toThrow(RangeError);
+  });
+
+  it("parses admin peso entries to centavos without float error", () => {
+    expect(parsePesos("65")).toBe(6500);
+    expect(parsePesos("65.5")).toBe(6550);
+    expect(parsePesos(" 0.29 ")).toBe(29);
+    expect(parsePesos("1.10")).toBe(110);
+    expect(parsePesos("100000")).toBe(MAX_CENTAVOS);
+    for (const bad of ["", "-5", "1.234", "1e3", "abc", "1,000", "100000.01", ".5", "5."])
+      expect(parsePesos(bad)).toBeNull();
   });
 });

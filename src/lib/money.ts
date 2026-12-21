@@ -28,6 +28,14 @@ export function pesosToCentavos(input: string): number | null {
   return isCentavos(centavos) ? centavos : null;
 }
 
+/** Admin price entry in pesos ("65", "65.5", "65.50") -> centavos, parsed as text (no float math). Invalid -> null. */
+export function parsePesos(input: string): number | null {
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(input.trim());
+  if (!m) return null;
+  const centavos = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return isCentavos(centavos) ? centavos : null;
+}
+
 const php = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 
 /** 4900 -> "₱49.00" */
