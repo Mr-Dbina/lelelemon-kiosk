@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { ShopSettings } from "@/components/admin/shop-settings";
 import { requireAdminPage } from "@/lib/auth";
 import { AccountForm } from "./account-form";
 
 export const metadata: Metadata = { title: "Settings · Lelelemon" };
 
-// SCR-11 Admin Settings (credentials section; QR and shop name come in Phase 6).
+// SCR-11 Admin Settings: account (FLOW-6 forced change) and, once the password is changed, GCash QR
+// and shop name.
 export default async function SettingsPage({
   searchParams,
 }: {
@@ -14,7 +16,7 @@ export default async function SettingsPage({
   // The banner is display only; the guard itself uses the DB flag.
   const forced = user.mustChangePassword || (await searchParams).force === "1";
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-6 p-4 sm:p-8">
+    <div className="flex w-full max-w-2xl flex-col gap-6">
       <h1 className="font-display text-[30px] font-semibold leading-tight text-text">Settings</h1>
       {forced && (
         <div
@@ -34,6 +36,7 @@ export default async function SettingsPage({
         </h2>
         <AccountForm username={user.username} />
       </section>
-    </main>
+      {!user.mustChangePassword && <ShopSettings />}
+    </div>
   );
 }

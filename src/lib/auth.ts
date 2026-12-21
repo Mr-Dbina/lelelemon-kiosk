@@ -2,6 +2,7 @@ import argon2 from "argon2";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { fail } from "@/lib/api/responses";
 import { SESSION_COOKIE, readSession } from "@/lib/auth-token";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
@@ -96,5 +97,19 @@ export async function requireAdminPage(opts: { allowForced?: boolean } = {}): Pr
   const user = await getSessionUser((await cookies()).get(SESSION_COOKIE)?.value);
   if (!user) redirect("/admin/login");
   if (user.mustChangePassword && !opts.allowForced) redirect("/admin/settings?force=1");
+  return user;
+}
+
+/**
+ * Route-handler guard for /api/v1/admin/* (SEC-8, defense in depth behind middleware): DB-checked
+ * session, and 403 while a password change is pending (SEC-14). Returns the user or an error Response.
+ */
+export async function requireAdminApi(req: {
+  cookies: { get(name: string): { value: string } | undefined };
+}): Promise<SessionUser | Response> {
+  const user = await getSessionUser(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!user) return fail(401, "UNAUTHORIZED", "Sign in to continue.");
+  if (user.mustChangePassword)
+    return fail(403, "PASSWORD_CHANGE_REQUIRED", "Change your password before continuing.");
   return user;
 }
