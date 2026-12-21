@@ -37,10 +37,10 @@ describe("movementInputSchema (TEST-14, FAIL-16)", () => {
     expect(parse({ qtyDelta: "5", reason: "stock_in" }).success).toBe(false);
     expect(parse({ qtyDelta: Number.NaN, reason: "stock_in" }).success).toBe(false);
   });
-  it("allows a negative adjustment with up to 3 decimals, within the cap", () => {
-    expect(parse({ qtyDelta: -12.5, reason: "adjustment", note: "spill" }).success).toBe(true);
-    expect(parse({ qtyDelta: 0.125, reason: "stock_in" }).success).toBe(true);
-    expect(parse({ qtyDelta: 0.1255, reason: "stock_in" }).success).toBe(false);
+  it("allows a whole negative adjustment within the cap and refuses fractions", () => {
+    expect(parse({ qtyDelta: -12, reason: "adjustment", note: "spill" }).success).toBe(true);
+    expect(parse({ qtyDelta: -12.5, reason: "adjustment" }).success).toBe(false);
+    expect(parse({ qtyDelta: 0.125, reason: "stock_in" }).success).toBe(false);
     expect(parse({ qtyDelta: MAX_MOVEMENT + 1, reason: "stock_in" }).success).toBe(false);
   });
   it("rejects kiosk-only reasons, unknown ids and long notes", () => {

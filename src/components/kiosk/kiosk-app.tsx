@@ -149,7 +149,6 @@ export function KioskApp() {
   return (
     <div className="flex h-dvh flex-col bg-page lg:flex-row">
       <Sidebar
-        shopName={data.settings.shopName}
         series={data.series}
         seriesId={seriesId}
         onSeries={(id) => {

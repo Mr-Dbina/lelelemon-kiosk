@@ -4,8 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Toast } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { inputClass } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rowClass, Table, Td, Th } from "@/components/ui/table";
 import { toManilaDate } from "@/lib/admin/dates";
@@ -38,6 +40,11 @@ type Order = {
 type Data = { orders: Order[]; page: number; limit: number; total: number };
 
 const METHOD = { CASH: "Cash", GCASH: "GCash" };
+const STATUSES = [
+  { value: "", label: "All" },
+  { value: "PAID", label: "Paid" },
+  { value: "VOIDED", label: "Voided" },
+];
 // Phones: the View column stays pinned at the right edge so it is reachable without side-scrolling.
 const PIN = "max-sm:sticky max-sm:right-0 max-sm:border-l max-sm:border-line";
 const sizeName = (s: string) => (s === "M" ? "Medium" : "Large");
@@ -61,33 +68,26 @@ export function Orders() {
     <>
       <PageHeader title="Orders" />
       <div className="flex flex-wrap gap-3">
-        <label className="flex w-full flex-col gap-1 text-sm font-medium sm:w-48">
-          Date
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setPage(1);
-            }}
-            className={inputClass}
-          />
-        </label>
-        <label className="flex w-full flex-col gap-1 text-sm font-medium sm:w-48">
-          Status
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className={inputClass}
-          >
-            <option value="">All</option>
-            <option value="PAID">Paid</option>
-            <option value="VOIDED">Voided</option>
-          </select>
-        </label>
+        <DatePicker
+          label="Date"
+          value={date}
+          onChange={(d) => {
+            setDate(d);
+            setPage(1);
+          }}
+          placeholder="All dates"
+          className="w-full sm:w-48"
+        />
+        <Select
+          label="Status"
+          value={status}
+          options={STATUSES}
+          onChange={(v) => {
+            setStatus(v);
+            setPage(1);
+          }}
+          className="w-full sm:w-48"
+        />
       </div>
 
       {error && <ErrorState message={error} onRetry={reload} />}
@@ -95,7 +95,7 @@ export function Orders() {
         !error && <Skeleton className="h-96 w-full" />
       ) : data.orders.length === 0 ? (
         <p className="text-sm text-text-2">
-          No orders for this day. Orders appear after the kiosk syncs.
+          {date ? "No orders for this day." : "No orders yet."} Orders appear after the kiosk syncs.
         </p>
       ) : (
         <>

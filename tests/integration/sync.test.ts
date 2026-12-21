@@ -159,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
       expect(Object.keys(body.stock).sort()).toEqual(
         body.catalog.ingredients.map((i) => i.id).sort(),
       );
-      expect(body.settings.shopName).toBeTruthy();
+      expect(body.settings.shopName).toBe("Lelelemon"); // fixed; kept for older kiosk bundles
     });
 
     it("?version=<current> returns changed:false with a stock snapshot; other versions return the catalog", async () => {
@@ -390,10 +390,16 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
         (
           await db.stockMovement.aggregate({ where: { ingredientId }, _sum: { qtyDelta: true } })
         )._sum.qtyDelta?.toNumber() ?? 0;
-      const before = await sum();
-      const huge = makeOrder({ qty: 100 });
-      expect((await push({ orders: [huge] })).json.accepted).toEqual([huge.id]);
-      expect(await sum()).toBeLessThan(Math.min(before, 0) + 1e-9);
+      // Stock on the target DB varies, so sell 100-drink orders until it goes below zero.
+      let stock = await sum();
+      for (let i = 0; i < 20 && stock >= 0; i++) {
+        const huge = makeOrder({ qty: 100 });
+        expect((await push({ orders: [huge] })).json.accepted).toEqual([huge.id]);
+        const after = await sum();
+        expect(after).toBeLessThan(stock);
+        stock = after;
+      }
+      expect(stock).toBeLessThan(0);
     });
   });
 });

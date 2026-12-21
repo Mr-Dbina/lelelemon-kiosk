@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { MAX_CENTAVOS } from "@/lib/money";
 import { getStockLevels, saleMovements } from "@/lib/stock";
+import { qrDataUrl } from "@/lib/admin/qr-url";
 import { toStockCatalog } from "./availability";
 import type { FullCatalog } from "./catalog";
 
@@ -23,6 +24,8 @@ export async function loadCatalog(): Promise<FullCatalog["catalog"]> {
         seriesId: true,
         name: true,
         sortOrder: true,
+        image: true,
+        imageMime: true,
         variants: {
           where: { isActive: true },
           select: {
@@ -49,8 +52,9 @@ export async function loadCatalog(): Promise<FullCatalog["catalog"]> {
   ]);
   return {
     series,
-    products: products.map(({ variants, ...p }) => ({
+    products: products.map(({ variants, image, imageMime, ...p }) => ({
       ...p,
+      image: qrDataUrl(image, imageMime),
       variants: variants.map((v) => ({
         id: v.id,
         size: v.size as "M" | "L",

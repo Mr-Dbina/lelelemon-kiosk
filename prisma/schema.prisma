@@ -41,7 +41,7 @@ model Series {
   @@map("series")
 }
 
-// TBL-3
+// TBL-3. CHECKs on image size (200 KB) and image/image_mime pairing in 0007.
 model Product {
   id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   seriesId  String           @map("series_id") @db.Uuid
@@ -49,6 +49,8 @@ model Product {
   slug      String           @unique @db.VarChar(80)
   sortOrder Int              @default(0) @map("sort_order")
   isActive  Boolean          @default(true) @map("is_active")
+  image     Bytes?
+  imageMime String?          @map("image_mime") @db.VarChar(32)
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   series    Series           @relation(fields: [seriesId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_products_series_id")
@@ -215,7 +217,6 @@ model StockMovement {
 // TBL-12. Singleton: CHECK id = 1, catalog_version > 0, octet_length(gcash_qr) <= 204800 in 0004.
 model Settings {
   id             Int      @id @default(1)
-  shopName       String   @default("Lelelemon") @map("shop_name") @db.VarChar(120)
   gcashQr        Bytes?   @map("gcash_qr")
   gcashQrMime    String?  @map("gcash_qr_mime") @db.VarChar(32)
   catalogVersion Int      @default(1) @map("catalog_version")

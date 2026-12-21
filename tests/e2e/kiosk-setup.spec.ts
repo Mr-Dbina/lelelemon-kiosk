@@ -39,7 +39,7 @@ test.describe("SCR-12 kiosk setup", () => {
     await mockCatalog(context);
     await connectKiosk(page);
     await expect(page.getByRole("navigation", { name: "Series" })).toBeVisible();
-    await expect(page.getByText("Lelelemon Test")).toBeVisible();
+    await expect(page.getByTestId("wordmark")).toHaveText("Lelelemon");
     await expect(page.getByRole("button", { name: /^Classic Sugar-Free Lemonade/ })).toBeVisible();
     // Key is never rendered after entry.
     await expect(page.locator(`text=${KEY}`)).toHaveCount(0);

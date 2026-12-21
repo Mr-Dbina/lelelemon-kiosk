@@ -6,7 +6,11 @@ export const metadata: Metadata = {
   title: "Lelelemon",
   description: "Lelelemon kiosk and admin",
   applicationName: "Lelelemon",
-  icons: { icon: "/icons/icon.svg", apple: "/icons/icon-192.png" },
+  // Lemon mascot from Lelelemon-Inventory-System; under public/ so the service worker precaches it.
+  icons: {
+    icon: { url: "/icons/favicon.png", type: "image/png", sizes: "192x192" },
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 // Literal --brand; viewport meta cannot read CSS variables.

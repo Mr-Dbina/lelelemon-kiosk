@@ -9,7 +9,8 @@ next-env.d.ts
 
 # env: only .env.example is committed
 .env
-.env*.local
+.env.*
+!.env.example
 
 # generated service worker
 public/sw.js
@@ -18,3 +19,8 @@ public/swe-worker-*.js
 
 # local tool output
 .playwright-mcp/
+
+# local agent tooling
+.agents/
+.claude/
+skills-lock.json

@@ -27,6 +27,8 @@ const CHECKS = [
   "ck_users_failed",
   "ck_variants_size",
   "ck_variants_price",
+  "ck_products_image_size",
+  "ck_products_image_mime",
   "ck_ingredients_unit",
   "ck_ingredients_threshold",
   "ck_recipes_qty",
@@ -120,6 +122,19 @@ describe.skipIf(!process.env.DATABASE_URL)("database schema", () => {
         tx.$executeRaw`INSERT INTO product_variants (product_id, size, price_centavos) VALUES (${randomUUID()}::uuid, 'M', -1)`,
     );
     expect(error).toMatch(/ck_variants_price/);
+  });
+
+  it("rejects an oversized, SVG or unpaired product image (rolled back)", async () => {
+    const big = Buffer.alloc(204_801);
+    const set = (image: Buffer | null, mime: string | null) =>
+      attempt(
+        (tx) =>
+          tx.$executeRaw`UPDATE products SET image = ${image}, image_mime = ${mime} WHERE id = (SELECT id FROM products LIMIT 1)`,
+      );
+    expect(await set(big, "image/png")).toMatch(/ck_products_image_size/);
+    expect(await set(Buffer.from("<svg/>"), "image/svg+xml")).toMatch(/ck_products_image_mime/);
+    expect(await set(Buffer.from([1]), null)).toMatch(/ck_products_image_mime/);
+    expect(await set(Buffer.from([1]), "image/png")).toBe("");
   });
 
   it("rejects qty_delta = 0", async () => {

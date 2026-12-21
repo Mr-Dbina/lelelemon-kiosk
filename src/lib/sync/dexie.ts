@@ -12,6 +12,8 @@ export type ProductRow = {
   name: string;
   sortOrder: number;
   variants: VariantRow[];
+  /** Product photo as a data URL (PNG/JPEG/WebP), stored with the catalog so it shows offline. */
+  image?: string | null;
 };
 export type IngredientRow = { id: string; name: string; unit: string };
 export type RecipeRow = { variantId: string; ingredientId: string; qty: number };
@@ -88,7 +90,7 @@ export type Meta = {
   /** Server minus device time at the last good API-2 response (FAIL-12); null if unknown. */
   clockSkewMs: number | null;
 };
-export type Settings = { shopName: string; gcashQr: string | null };
+export type Settings = { gcashQr: string | null };
 
 type KV<T> = { [K in keyof T]: { key: K; value: T[K] } }[keyof T];
 
@@ -145,5 +147,5 @@ export async function setMeta<K extends keyof Meta>(db: KioskDB, key: K, value: 
 export async function getSettings(db: KioskDB): Promise<Settings> {
   const rows = await db.settings.toArray();
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Partial<Settings>;
-  return { shopName: map.shopName ?? "Lelelemon", gcashQr: map.gcashQr ?? null };
+  return { gcashQr: map.gcashQr ?? null };
 }

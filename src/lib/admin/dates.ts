@@ -25,3 +25,15 @@ export function fillDays(today: string, days: number, rows: DayTotal[]): DayTota
     return byDate.get(date) ?? { date, totalCentavos: 0, orders: 0 };
   });
 }
+
+/** "2026-12-20" -> "12/20/2026". */
+export const formatMdy = (date: string) => {
+  const [y, m, d] = date.split("-");
+  return `${m}/${d}/${y}`;
+};
+
+/** 42 calendar dates (6 weeks, Sunday first) covering the month that holds `month` ("YYYY-MM-01"). */
+export function monthGrid(month: string): string[] {
+  const start = addDays(month, -new Date(`${month}T00:00:00Z`).getUTCDay());
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}

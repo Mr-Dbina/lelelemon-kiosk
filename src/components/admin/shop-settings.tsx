@@ -1,50 +1,32 @@
 "use client";
 
 import { ImageOff, Upload } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Toast } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QR_MAX_BYTES, QR_TYPES } from "@/lib/admin/qr";
-import { api, ApiError, sendJson, useApi } from "./api";
+import { api, ApiError, useApi } from "./api";
 import { ErrorState } from "./states";
 
-type Data = { username: string; shopName: string; gcashQr: string | null };
+type Data = { username: string; gcashQr: string | null };
 
 const errorText = (e: unknown) =>
   e instanceof ApiError ? (e.details[0]?.message ?? e.message) : String(e);
 
-// SCR-11 shop section (US-11, FAIL-14): shop name and GCash QR. The server re-checks every file.
+// SCR-11 shop section (US-11, FAIL-14): GCash QR. The server re-checks every file.
 export function ShopSettings() {
   const { data, error, reload } = useApi<Data>("/api/v1/admin/settings");
-  const [shopName, setShopName] = useState("");
   const [qr, setQr] = useState<string | null>(null);
-  const [nameError, setNameError] = useState<string>();
   const [qrError, setQrError] = useState<string>();
-  const [pending, setPending] = useState<"name" | "upload" | "remove" | null>(null);
+  const [pending, setPending] = useState<"upload" | "remove" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!data) return;
-    setShopName(data.shopName);
     setQr(data.gcashQr);
   }, [data]);
-
-  async function saveName(e: FormEvent) {
-    e.preventDefault();
-    if (!shopName.trim()) return setNameError("Enter a shop name.");
-    setPending("name");
-    setNameError(undefined);
-    try {
-      await sendJson("/api/v1/admin/settings", "PATCH", { shopName });
-      setToast("Shop name saved. Kiosk will get it on next sync.");
-    } catch (err) {
-      setNameError(errorText(err));
-    }
-    setPending(null);
-  }
 
   async function upload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -151,29 +133,6 @@ export function ShopSettings() {
         </div>
       </section>
 
-      <section className="rounded border border-line bg-surface p-6" aria-labelledby="shop-heading">
-        <h2 id="shop-heading" className="mb-4 font-display text-[22px] font-semibold text-text">
-          Shop
-        </h2>
-        <form onSubmit={saveName} className="flex flex-col gap-4" noValidate>
-          <Field
-            label="Shop name"
-            value={shopName}
-            onChange={(e) => setShopName(e.target.value)}
-            maxLength={120}
-            error={nameError}
-            hint="Shown on the kiosk top bar."
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            className="min-h-11 self-start"
-            loading={pending === "name"}
-          >
-            Save shop name
-          </Button>
-        </form>
-      </section>
       <Toast message={toast} onDone={() => setToast(null)} />
     </>
   );

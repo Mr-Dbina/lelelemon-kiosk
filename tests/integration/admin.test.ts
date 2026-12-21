@@ -47,7 +47,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
 
   type Row = { price_centavos: number; updated_at: Date };
   type SettingsRow = {
-    shop_name: string;
     gcash_qr: Uint8Array | null;
     gcash_qr_mime: string | null;
     catalog_version: number;
@@ -82,7 +81,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     baseline = await counts();
     settingsBefore = (
       await db.$queryRaw<SettingsRow[]>`
-        SELECT shop_name, gcash_qr, gcash_qr_mime, catalog_version, updated_at FROM settings WHERE id = 1`
+        SELECT gcash_qr, gcash_qr_mime, catalog_version, updated_at FROM settings WHERE id = 1`
     )[0]!;
     for (const r of await db.$queryRaw<
       (Row & { id: string })[]
@@ -137,7 +136,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       await db.$executeRaw`UPDATE addons SET price_centavos = ${r.price_centavos}, updated_at = ${r.updated_at}
         WHERE id = ${id}::uuid AND (price_centavos <> ${r.price_centavos} OR updated_at <> ${r.updated_at})`;
     const s = settingsBefore;
-    await db.$executeRaw`UPDATE settings SET shop_name = ${s.shop_name}, gcash_qr = ${s.gcash_qr},
+    await db.$executeRaw`UPDATE settings SET gcash_qr = ${s.gcash_qr},
       gcash_qr_mime = ${s.gcash_qr_mime}, catalog_version = ${s.catalog_version}, updated_at = ${s.updated_at} WHERE id = 1`;
 
     expect(await counts()).toEqual(baseline);
@@ -200,7 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
         products: { variants: { id: string; priceCentavos: number }[] }[];
         addons: { id: string; priceCentavos: number }[];
       };
-      settings: { gcashQr: string | null; shopName: string };
+      settings: { gcashQr: string | null; shopName?: string };
     };
 
   /** Pushes one GCash order through API-1 with the given price snapshots. */
@@ -265,7 +264,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       [routes.prices.GET, "GET", "/api/v1/admin/prices"],
       [routes.prices.PATCH, "PATCH", "/api/v1/admin/prices"],
       [routes.settings.GET, "GET", "/api/v1/admin/settings"],
-      [routes.settings.PATCH, "PATCH", "/api/v1/admin/settings"],
       [routes.qr.POST, "POST", "/api/v1/admin/settings/qr"],
       [routes.qr.DELETE, "DELETE", "/api/v1/admin/settings/qr"],
       [routes.orders.GET, "GET", "/api/v1/admin/orders"],
@@ -301,7 +299,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     const cases: [(r: NextRequest, c: never) => Promise<Response>, string, string][] = [
       [routes.movements.POST, "POST", "/api/v1/admin/inventory/movements"],
       [routes.prices.PATCH, "PATCH", "/api/v1/admin/prices"],
-      [routes.settings.PATCH, "PATCH", "/api/v1/admin/settings"],
       [routes.qr.POST, "POST", "/api/v1/admin/settings/qr"],
       [routes.qr.DELETE, "DELETE", "/api/v1/admin/settings/qr"],
       [routes.void.POST, "POST", `/api/v1/admin/orders/${id}/void`],
@@ -478,12 +475,12 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     expect(added.json.data.stock).toBeCloseTo(start + 5000, 3);
     const fixed = await post({
       ingredientId,
-      qtyDelta: -12.5,
+      qtyDelta: -12,
       reason: "adjustment",
       note: "Spill",
     });
-    expect(fixed.json.data.stock).toBeCloseTo(start + 4987.5, 3);
-    expect(await stockOf(ingredientId)).toBeCloseTo(start + 4987.5, 3);
+    expect(fixed.json.data.stock).toBeCloseTo(start + 4988, 3);
+    expect(await stockOf(ingredientId)).toBeCloseTo(start + 4988, 3);
 
     const log = await call(
       routes.movements.GET,
@@ -492,7 +489,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
     expect(log.json.data.movements[0]).toMatchObject({
       id: fixed.json.data.movement.id,
       ingredientId,
-      qtyDelta: -12.5,
+      qtyDelta: -12,
       reason: "adjustment",
       note: "Spill",
       user: `authtest-admin-${tag}`,
@@ -629,25 +626,12 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       expect((await call(routes.orders.GET, `/api/v1/admin/orders?${q}`)).status).toBe(400);
   });
 
-  it("API-11: shop name and QR changes bump the version and reach API-2; bad files are refused unchanged", async () => {
+  it("API-11: QR changes bump the version and reach API-2; bad files are refused unchanged; the shop name is fixed", async () => {
     const got = await call(routes.settings.GET, "/api/v1/admin/settings");
-    expect(got.json.data.username).toBe(`authtest-admin-${tag}`);
+    expect(Object.keys(got.json.data).sort()).toEqual(["gcashQr", "username"]);
+    expect("PATCH" in routes.settings).toBe(false);
 
     const v0 = await version();
-    const named = await call(routes.settings.PATCH, "/api/v1/admin/settings", {
-      method: "PATCH",
-      body: { shopName: "  Lelelemon Test  " },
-    });
-    expect(named.json.data).toEqual({ shopName: "Lelelemon Test", version: v0 + 1 });
-    expect(
-      (
-        await call(routes.settings.PATCH, "/api/v1/admin/settings", {
-          method: "PATCH",
-          body: { shopName: " " },
-        })
-      ).status,
-    ).toBe(400);
-
     const svg = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
     );
@@ -663,19 +647,19 @@ describe.skipIf(!process.env.DATABASE_URL)("admin API (Phase 6)", { timeout: 30_
       expect(r.status, name).toBe(400);
       expect(r.json.error.code).toBe("VALIDATION_ERROR");
     }
-    expect(await version()).toBe(v0 + 1);
+    expect(await version()).toBe(v0);
 
     const up = await upload(PNG, "image/png", "qr.png");
     expect(up.status).toBe(200);
     const dataUrl = `data:image/png;base64,${PNG.toString("base64")}`;
-    expect(up.json.data).toEqual({ version: v0 + 2, gcashQr: dataUrl });
+    expect(up.json.data).toEqual({ version: v0 + 1, gcashQr: dataUrl });
     expect((await call(routes.settings.GET, "/api/v1/admin/settings")).json.data.gcashQr).toBe(
       dataUrl,
     );
-    expect((await catalog()).settings).toEqual({ gcashQr: dataUrl, shopName: "Lelelemon Test" });
+    expect((await catalog()).settings).toEqual({ gcashQr: dataUrl, shopName: "Lelelemon" });
 
     const cleared = await call(routes.qr.DELETE, "/api/v1/admin/settings/qr", { method: "DELETE" });
-    expect(cleared.json.data).toEqual({ version: v0 + 3, gcashQr: null });
+    expect(cleared.json.data).toEqual({ version: v0 + 2, gcashQr: null });
     expect((await catalog()).settings.gcashQr).toBeNull();
   });
 });

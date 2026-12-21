@@ -1,9 +1,11 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+// Inputs and button styled after Lelelemon-Inventory-System's login.
 const input =
-  "h-10 w-full rounded border border-field-line bg-control px-3 text-sm text-text placeholder:text-muted";
+  "h-[46px] w-full rounded-xl border border-transparent bg-[#F1F3F5] px-4 text-[14px] text-[#1e242b] placeholder-[#9aa2ae] transition focus:border-[#8CC63F] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#8CC63F]/20 aria-[invalid=true]:border-red-400";
 
 export function LoginForm({ next }: { next: string }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -37,15 +39,9 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-      {error && (
-        <div role="alert" className="rounded border border-low px-3 py-2 text-sm text-low">
-          {locked && <strong className="block font-semibold">Account locked</strong>}
-          {error}
-        </div>
-      )}
-      <div className="flex flex-col gap-1">
-        <label htmlFor="username" className="text-sm font-medium text-text">
+    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+      <div>
+        <label htmlFor="username" className="sr-only">
           Username
         </label>
         <input
@@ -55,37 +51,52 @@ export function LoginForm({ next }: { next: string }) {
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
+          placeholder="Username"
+          aria-invalid={error ? true : undefined}
+          onChange={() => setError(null)}
           className={input}
         />
       </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor="password" className="text-sm font-medium text-text">
+      <div className="relative">
+        <label htmlFor="password" className="sr-only">
           Password
         </label>
-        <div className="flex gap-2">
-          <input
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            required
-            autoComplete="current-password"
-            className={input}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((s) => !s)}
-            aria-controls="password"
-            aria-pressed={showPassword}
-            className="h-10 shrink-0 rounded border border-field-line px-3 text-sm text-text hover:bg-raised"
-          >
-            {showPassword ? "Hide" : "Show"}
-          </button>
-        </div>
+        <input
+          id="password"
+          name="password"
+          type={showPassword ? "text" : "password"}
+          required
+          autoComplete="current-password"
+          placeholder="Password"
+          aria-invalid={error ? true : undefined}
+          onChange={() => setError(null)}
+          className={`${input} pr-12`}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((s) => !s)}
+          aria-label={showPassword ? "Hide password" : "Show password"}
+          aria-controls="password"
+          aria-pressed={showPassword}
+          className="absolute right-0.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#8b939f] transition-colors hover:text-[#1e242b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8CC63F]"
+        >
+          {showPassword ? (
+            <EyeOff aria-hidden className="size-[18px]" strokeWidth={1.5} />
+          ) : (
+            <Eye aria-hidden className="size-[18px]" strokeWidth={1.5} />
+          )}
+        </button>
       </div>
+      {error && (
+        <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[12.5px] text-red-600">
+          {locked && <strong className="block font-semibold">Account locked</strong>}
+          {error}
+        </div>
+      )}
       <button
         type="submit"
         disabled={pending}
-        className="h-10 rounded bg-brand font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-60"
+        className="flex h-[46px] w-full items-center justify-center rounded-xl bg-[#8CC63F] text-[14.5px] font-semibold text-white shadow-[0_6px_16px_rgba(140,198,63,0.28)] transition hover:bg-[#7CB532] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
       >
         {pending ? "Signing in…" : "Sign in"}
       </button>

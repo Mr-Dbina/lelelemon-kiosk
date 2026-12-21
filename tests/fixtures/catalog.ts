@@ -124,5 +124,5 @@ export const apiCatalog = {
     [INGREDIENT.nata]: 10,
     [INGREDIENT.jelly]: 10,
   } as Record<string, number>,
-  settings: { gcashQr: null as string | null, shopName: "Lelelemon Test" },
+  settings: { gcashQr: null as string | null },
 };
