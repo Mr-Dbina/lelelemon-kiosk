@@ -159,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sync API (Phase 5)", async () => {
       expect(Object.keys(body.stock).sort()).toEqual(
         body.catalog.ingredients.map((i) => i.id).sort(),
       );
-      expect(body.settings.shopName).toBeTruthy();
+      expect(body.settings.shopName).toBe("Lelelemon"); // fixed; kept for older kiosk bundles
     });
 
     it("?version=<current> returns changed:false with a stock snapshot; other versions return the catalog", async () => {

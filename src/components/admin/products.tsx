@@ -1,7 +1,7 @@
 "use client";
 
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { CupSoda, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Toast } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { rowClass, Table, Td, Th } from "@/components/ui/table";
 import { formatPhp, parsePesos } from "@/lib/money";
 import { parseDecimal, sanitizeNumber } from "@/lib/numeric";
-import { ApiError, sendJson, useApi } from "./api";
+import { api, ApiError, sendJson, useApi } from "./api";
 import { formatQty } from "./format";
+import { pickError, shrinkImage, toDataUrl } from "./product-image";
 import { ErrorState, PageHeader } from "./states";
 
 type Size = "M" | "L";
@@ -25,6 +26,8 @@ type Product = {
   series: string;
   isActive: boolean;
   hasOrders: boolean;
+  /** Data URL, or null when no photo is set. */
+  image: string | null;
   sizes: { size: Size; priceCentavos: number; servingsLeft: number; recipe: RecipeLine[] }[];
 };
 type Data = {
@@ -80,7 +83,12 @@ export function Products() {
           <tbody>
             {data.products.map((p) => (
               <tr key={p.id} className={`${rowClass} ${p.isActive ? "" : "text-text-2"}`}>
-                <Td className="min-w-40 font-medium">{p.name}</Td>
+                <Td className="min-w-48 font-medium">
+                  <span className="flex items-center gap-3">
+                    <ProductImage src={p.image} className="size-10 rounded-lg" />
+                    {p.name}
+                  </span>
+                </Td>
                 <Td className="whitespace-nowrap text-text-2">{p.series}</Td>
                 <Td className="whitespace-nowrap tabular-nums">
                   {p.sizes.length === 0
@@ -156,6 +164,23 @@ export function Products() {
   );
 }
 
+/** Product photo with the kiosk's cup placeholder when none is set. */
+function ProductImage({ src, className }: { src: string | null; className: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex shrink-0 items-center justify-center overflow-hidden bg-pastel-1 text-text-2 ring-1 ring-line ${className}`}
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- data URL, nothing to optimise
+        <img src={src} alt="" className="size-full object-cover" />
+      ) : (
+        <CupSoda className="size-1/2" strokeWidth={1.5} />
+      )}
+    </span>
+  );
+}
+
 function ProductStatus({ product }: { product: Product }) {
   if (!product.isActive || product.sizes.length === 0) return <Badge>Hidden</Badge>;
   const left = Math.max(...product.sizes.map((s) => s.servingsLeft));
@@ -207,11 +232,38 @@ function ProductDialog({
   const [draft, setDraft] = useState<Draft>(() => toDraft(null));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
+  // Photo: shown preview, a new resized file to upload, or a removal of the saved one.
+  const [image, setImage] = useState<string | null>(null);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imageError, setImageError] = useState<string>();
+  const [preparing, setPreparing] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDraft(toDraft(product));
     setErrors({});
+    setImage(product?.image ?? null);
+    setImageFile(null);
+    setImageError(undefined);
   }, [editing, product]);
+
+  async function pickImage(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const problem = pickError(file);
+    setImageError(problem ?? undefined);
+    if (problem) return;
+    setPreparing(true);
+    try {
+      const small = await shrinkImage(file);
+      setImageFile(small);
+      setImage(await toDataUrl(small));
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "This image could not be read.");
+    }
+    setPreparing(false);
+  }
 
   const ingredientOptions = data.ingredients.map((i) => ({
     value: i.id,
@@ -256,9 +308,26 @@ function ProductDialog({
     setPending(true);
     const body = { name: draft.name, seriesId: draft.seriesId, isActive: draft.isActive, sizes };
     try {
-      if (product) await sendJson(`/api/v1/admin/products/${product.id}`, "PATCH", body);
-      else await sendJson("/api/v1/admin/products", "POST", body);
-      onSaved(`${draft.name.trim()} ${product ? "updated" : "added"}. Kiosk gets it on next sync.`);
+      const { id } = product
+        ? await sendJson<{ id: string }>(`/api/v1/admin/products/${product.id}`, "PATCH", body)
+        : await sendJson<{ id: string }>("/api/v1/admin/products", "POST", body);
+      const imageUrl = `/api/v1/admin/products/${id}/image`;
+      const saved = `${draft.name.trim()} ${product ? "updated" : "added"}`;
+      // The product is saved by now: a photo failure must not invite a second (duplicate) save.
+      try {
+        if (imageFile) {
+          const form = new FormData();
+          form.append("file", imageFile);
+          await api(imageUrl, { method: "POST", body: form });
+        } else if (!image && product?.image) await api(imageUrl, { method: "DELETE" });
+      } catch (err) {
+        onSaved(
+          `${saved}, but the photo was not saved: ${err instanceof Error ? err.message : err}`,
+        );
+        setPending(false);
+        return;
+      }
+      onSaved(`${saved}. Kiosk gets it on next sync.`);
     } catch (err) {
       const details = err instanceof ApiError ? err.details : [];
       setErrors(
@@ -293,6 +362,52 @@ function ProductDialog({
             error={errors.name}
             autoFocus
           />
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">Photo (optional)</span>
+            <div className="flex items-center gap-4">
+              <ProductImage src={image} className="size-24 rounded-full" />
+              <div className="flex flex-col gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={pickImage}
+                  className="sr-only"
+                  aria-label="Product photo"
+                  tabIndex={-1}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    className="min-h-11"
+                    loading={preparing}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    {!preparing && <ImagePlus aria-hidden className="size-4" strokeWidth={1.5} />}
+                    {image ? "Replace photo" : "Upload photo"}
+                  </Button>
+                  {image && (
+                    <Button
+                      variant="destructive"
+                      className="min-h-11"
+                      disabled={preparing}
+                      onClick={() => {
+                        setImage(null);
+                        setImageFile(null);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-muted">PNG, JPEG or WebP. Resized for the kiosk.</p>
+              </div>
+            </div>
+            {imageError && (
+              <p role="alert" className="text-xs text-low">
+                {imageError}
+              </p>
+            )}
+          </div>
           <Select
             label="Series"
             value={draft.seriesId}
@@ -401,7 +516,13 @@ function ProductDialog({
             <Button className="min-h-11" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" className="min-h-11" loading={pending}>
+            <Button
+              type="submit"
+              variant="primary"
+              className="min-h-11"
+              loading={pending}
+              disabled={preparing}
+            >
               {product ? "Save changes" : "Add product"}
             </Button>
           </div>

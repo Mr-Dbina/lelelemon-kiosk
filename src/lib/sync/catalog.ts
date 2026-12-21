@@ -25,6 +25,12 @@ const catalogSchema = z.object({
       variants: z.array(
         z.object({ id: z.string(), size: z.enum(["M", "L"]), priceCentavos: centavos }),
       ),
+      // Only raster data URLs: nothing that could load a remote or scriptable image.
+      image: z
+        .string()
+        .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+        .nullable()
+        .optional(),
     }),
   ),
   ingredients: z.array(z.object({ id: z.string(), name: z.string(), unit: z.string() })),
@@ -52,7 +58,7 @@ export const catalogResponseSchema = z.union([
     catalog: catalogSchema,
     stock: stockSchema,
     /** gcashQr: data URL (data:image/png;base64,...) or bare base64, or null. */
-    settings: z.object({ gcashQr: z.string().nullable(), shopName: z.string() }),
+    settings: z.object({ gcashQr: z.string().nullable(), shopName: z.string().optional() }),
   }),
 ]);
 
@@ -103,10 +109,9 @@ export async function storeCatalog(db: KioskDB, data: FullCatalog) {
       await db.recipes.bulkPut(catalog.recipes);
       await db.addons.bulkPut(catalog.addons);
       await putStock(db, stock);
-      await db.settings.bulkPut([
-        { key: "shopName", value: settings.shopName },
-        { key: "gcashQr", value: settings.gcashQr },
-      ]);
+      // clear() also drops the shopName row older bundles stored.
+      await db.settings.clear();
+      await db.settings.put({ key: "gcashQr", value: settings.gcashQr });
       await setMeta(db, "catalogVersion", data.version);
       await setMeta(db, "lastSync", Date.now());
     },

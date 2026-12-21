@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { MAX_CENTAVOS } from "@/lib/money";
 import { getStockLevels, type StockLevels } from "@/lib/stock";
 import { bumpCatalogVersion, slugify } from "./catalog-edit";
+import { qrDataUrl } from "./qr-url";
 
 // Admin Products (name, series, sizes, prices, recipes). Recipes are the same rows API-1 uses to
 // deduct stock and API-2 sends for kiosk availability, so an edit here is what the kiosk sells.
@@ -102,6 +103,7 @@ export async function getProducts() {
       seriesId: p.seriesId,
       series: p.series.name,
       isActive: p.isActive,
+      image: qrDataUrl(p.image, p.imageMime),
       hasOrders: p.variants.some((v) => v._count.orderItems > 0),
       sizes: p.variants
         .filter((v) => v.isActive)

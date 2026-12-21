@@ -6,6 +6,8 @@ import type { CatalogResponse } from "@/lib/sync/catalog";
 
 export const dynamic = "force-dynamic";
 
+const SHOP_NAME = "Lelelemon";
+
 // API-2: catalog, stock snapshot and settings for the kiosk. Body matches catalogResponseSchema
 // (src/lib/sync/catalog.ts). Stock is returned even when the catalog version is unchanged, since every
 // sale and restock moves it without bumping the version.
@@ -30,7 +32,7 @@ export async function GET(req: Request) {
     loadCatalog(),
     db.settings.findUniqueOrThrow({
       where: { id: 1 },
-      select: { shopName: true, gcashQr: true, gcashQrMime: true },
+      select: { gcashQr: true, gcashQrMime: true },
     }),
   ]);
   const stock = await loadStock(catalog.ingredients.map((i) => i.id));
@@ -43,7 +45,8 @@ export async function GET(req: Request) {
     changed: true,
     catalog,
     stock,
-    settings: { gcashQr, shopName: settings.shopName },
+    // shopName is fixed; still sent so kiosks running an older cached bundle (which require it) keep syncing.
+    settings: { gcashQr, shopName: SHOP_NAME },
   };
   return Response.json(body, { headers });
 }

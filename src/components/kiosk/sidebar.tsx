@@ -59,11 +59,10 @@ export function SyncStatus({
 }
 
 /**
- * Left rail (1024px+) or top bar (narrow): wordmark with the staff long-press menu, shop name and
- * the series categories.
+ * Left rail (1024px+) or top bar (narrow): wordmark with the staff long-press menu and the series
+ * categories.
  */
 export function Sidebar({
-  shopName,
   series,
   seriesId,
   onSeries,
@@ -72,7 +71,6 @@ export function Sidebar({
   rejectedCount,
   onReviewRejected,
 }: {
-  shopName: string;
   series: SeriesRow[];
   seriesId: string | null;
   onSeries: (id: string | null) => void;
@@ -115,9 +113,6 @@ export function Sidebar({
         >
           Lelelemon
         </h1>
-        <span className="min-w-0 truncate text-[13px] text-text-2 lg:line-clamp-2 lg:whitespace-normal">
-          {shopName}
-        </span>
       </div>
       <nav
         aria-label="Series"

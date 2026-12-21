@@ -63,7 +63,8 @@ export function MenuScreen({
                     <Thumb
                       seriesId={p.seriesId}
                       series={series}
-                      className="mb-1 size-20 rounded-full sm:size-24"
+                      image={p.image}
+                      className="mb-1 size-20 rounded-full ring-1 ring-line sm:size-24"
                     />
                     <span className="line-clamp-2 text-base font-semibold leading-snug">
                       {p.name}

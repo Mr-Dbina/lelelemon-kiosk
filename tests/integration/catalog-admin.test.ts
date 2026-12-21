@@ -16,6 +16,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin catalog CRUD", { timeout: 60_0
   const ingredientById = await import("@/app/api/v1/admin/inventory/[id]/route");
   const products = await import("@/app/api/v1/admin/products/route");
   const productById = await import("@/app/api/v1/admin/products/[id]/route");
+  const productImage = await import("@/app/api/v1/admin/products/[id]/image/route");
   const catalogRoute = (await import("@/app/api/v1/sync/catalog/route")).GET;
   const ordersRoute = (await import("@/app/api/v1/sync/orders/route")).POST;
   const KEY = process.env.KIOSK_API_KEY!;
@@ -279,6 +280,63 @@ describe.skipIf(!process.env.DATABASE_URL)("admin catalog CRUD", { timeout: 60_0
     expect((await db.product.findUniqueOrThrow({ where: { id } })).isActive).toBe(false);
     expect(await db.orderItem.count({ where: { orderId } })).toBe(1);
     expect((await catalog()).catalog.products.some((p) => p.id === id)).toBe(false);
+  });
+
+  it("product photo: SVG, fakes and oversize files are refused; PNG reaches API-2; remove clears it", async () => {
+    const created = await call(products.POST, "/api/v1/admin/products", "POST", {
+      name: `Test Photo ${tag}`,
+      seriesId,
+      sizes: [
+        { size: "M", priceCentavos: 4900, recipe: [{ ingredientId: ingredientIds[0], qty: 1 }] },
+      ],
+    });
+    const id = created.json.data.id as string;
+    productIds.push(id);
+    const PNG = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const send = async (bytes: Uint8Array, type: string, method = "POST") => {
+      const form = new FormData();
+      form.append("file", new File([Buffer.from(bytes)], "photo", { type }));
+      const res = await (method === "POST" ? productImage.POST : productImage.DELETE)(
+        new NextRequest(`http://localhost/api/v1/admin/products/${id}/image`, {
+          method,
+          headers: { cookie: `${SESSION_COOKIE}=${token}` },
+          body: method === "POST" ? form : undefined,
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { status: res.status, json: (await res.json()) as any };
+    };
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>');
+    for (const [bytes, type] of [
+      [svg, "image/svg+xml"],
+      [svg, "image/png"],
+      [Buffer.concat([PNG, Buffer.alloc(204_800)]), "image/png"],
+      [PNG, "image/gif"],
+    ] as const)
+      expect((await send(bytes, type)).status, type).toBe(400);
+
+    const v0 = await version();
+    const up = await send(PNG, "image/png");
+    expect(up.status).toBe(200);
+    const dataUrl = `data:image/png;base64,${PNG.toString("base64")}`;
+    expect(up.json.data.image).toBe(dataUrl);
+    expect(await version()).toBe(v0 + 1);
+    const listed = (await call(products.GET, "/api/v1/admin/products")).json.data.products;
+    expect(listed.find((p: { id: string }) => p.id === id).image).toBe(dataUrl);
+    const inCatalog = (await catalog()).catalog.products.find((p) => p.id === id) as {
+      image?: string | null;
+    };
+    expect(inCatalog.image).toBe(dataUrl);
+
+    expect((await send(PNG, "", "DELETE")).json.data.image).toBeNull();
+    expect(
+      ((await catalog()).catalog.products.find((p) => p.id === id) as { image?: string | null })
+        .image,
+    ).toBeNull();
   });
 
   it("products: one never sold is deleted with its sizes and recipes", async () => {

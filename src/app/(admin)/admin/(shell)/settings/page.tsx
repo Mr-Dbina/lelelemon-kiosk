@@ -5,8 +5,7 @@ import { AccountForm } from "./account-form";
 
 export const metadata: Metadata = { title: "Settings · Lelelemon" };
 
-// SCR-11 Admin Settings: account (FLOW-6 forced change) and, once the password is changed, GCash QR
-// and shop name.
+// SCR-11 Admin Settings: account (FLOW-6 forced change) and, once the password is changed, GCash QR.
 export default async function SettingsPage({
   searchParams,
 }: {

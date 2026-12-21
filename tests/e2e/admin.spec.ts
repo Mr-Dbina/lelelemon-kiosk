@@ -34,7 +34,6 @@ test.describe("admin (Phase 6, real database)", () => {
     recipe: { ingredientId: string; name: string }[];
   };
   let settings: {
-    shop_name: string;
     gcash_qr: Uint8Array | null;
     gcash_qr_mime: string | null;
     catalog_version: number;
@@ -62,7 +61,7 @@ test.describe("admin (Phase 6, real database)", () => {
     };
     settings = (
       await db.$queryRaw<(typeof settings)[]>`
-        SELECT shop_name, gcash_qr, gcash_qr_mime, catalog_version, updated_at FROM settings WHERE id = 1`
+        SELECT gcash_qr, gcash_qr_mime, catalog_version, updated_at FROM settings WHERE id = 1`
     )[0]!;
   });
 
@@ -82,7 +81,7 @@ test.describe("admin (Phase 6, real database)", () => {
     if (variant)
       await db.$executeRaw`UPDATE product_variants SET price_centavos = ${variant.price}, updated_at = ${variant.updatedAt} WHERE id = ${variant.id}::uuid`;
     if (settings)
-      await db.$executeRaw`UPDATE settings SET shop_name = ${settings.shop_name}, gcash_qr = ${settings.gcash_qr},
+      await db.$executeRaw`UPDATE settings SET gcash_qr = ${settings.gcash_qr},
         gcash_qr_mime = ${settings.gcash_qr_mime}, catalog_version = ${settings.catalog_version}, updated_at = ${settings.updated_at} WHERE id = 1`;
     await db.$disconnect();
   });
@@ -91,7 +90,13 @@ test.describe("admin (Phase 6, real database)", () => {
     await page.goto("/admin");
     await expect(page).toHaveURL(/\/admin\/login/);
     await page.getByLabel("Username").fill(username);
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    const password = page.getByLabel("Password", { exact: true });
+    await password.fill(PASSWORD);
+    // Ported login: show/hide toggle flips the field type.
+    await page.getByRole("button", { name: "Show password" }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Hide password" }).click();
+    await expect(password).toHaveAttribute("type", "password");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
   }
