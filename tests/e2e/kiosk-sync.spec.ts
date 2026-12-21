@@ -58,7 +58,7 @@ const pill = (page: Page) => page.getByTestId("sync-pill");
 
 async function sellOne(page: Page) {
   await addDrink(page, "Classic Sugar-Free Lemonade", "Medium");
-  await page.getByRole("button", { name: /Checkout/ }).click();
+  await page.getByRole("button", { name: /^Charge/ }).click();
   await page.getByRole("button", { name: "Cash", exact: true }).click();
   await page.getByRole("button", { name: "₱50", exact: true }).click();
   await page.getByRole("button", { name: "Complete order" }).click();

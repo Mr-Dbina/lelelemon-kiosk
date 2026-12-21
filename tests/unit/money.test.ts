@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   assertCentavos,
   calculateChange,
+  cashEntryToCentavos,
+  centavosToEntry,
+  computeChangeCentavos,
   formatPhp,
   isCentavos,
   MAX_CENTAVOS,
   parsePesos,
-  pesosToCentavos,
+  typeCashKey,
 } from "@/lib/money";
 
 describe("money", () => {
@@ -25,12 +28,48 @@ describe("money", () => {
     expect(() => calculateChange(9800, 9000)).toThrow(/less than total/);
   });
 
-  it("parses keypad pesos to centavos, rejecting decimals and overflow", () => {
-    expect(pesosToCentavos("100")).toBe(10000);
-    expect(pesosToCentavos("0")).toBe(0);
-    expect(pesosToCentavos("100000")).toBe(MAX_CENTAVOS);
-    for (const bad of ["", "49.5", "-1", "1e3", "100001", " 1"])
-      expect(pesosToCentavos(bad)).toBeNull();
+  it("computes signed live change in integer centavos", () => {
+    expect(computeChangeCentavos(2375, 3000)).toBe(625);
+    expect(formatPhp(computeChangeCentavos(2375, 3000))).toBe("₱6.25");
+    expect(computeChangeCentavos(2375, 2375)).toBe(0);
+    expect(computeChangeCentavos(2375, 2000)).toBe(-375);
+    // 0.1 + 0.2 style float error cannot appear: 10 + 20 centavos.
+    expect(computeChangeCentavos(10, 30)).toBe(20);
+    expect(() => computeChangeCentavos(23.75, 3000)).toThrow(RangeError);
+  });
+
+  it("parses keypad cash entries with up to 2 decimals", () => {
+    expect(cashEntryToCentavos("30")).toBe(3000);
+    expect(cashEntryToCentavos("23.75")).toBe(2375);
+    expect(cashEntryToCentavos("30.50")).toBe(3050);
+    expect(cashEntryToCentavos("30.5")).toBe(3050);
+    expect(cashEntryToCentavos("5.")).toBe(500);
+    expect(cashEntryToCentavos("")).toBe(0);
+    expect(cashEntryToCentavos(".")).toBe(0);
+    expect(cashEntryToCentavos("0")).toBe(0);
+    expect(cashEntryToCentavos("100000")).toBe(MAX_CENTAVOS);
+    expect(cashEntryToCentavos("100000.00")).toBe(MAX_CENTAVOS);
+    for (const bad of ["12.345", "12..3", "1.2.3", "100000.01", "100001", "-1", "1e3", " 1", "abc"])
+      expect(cashEntryToCentavos(bad)).toBeNull();
+  });
+
+  it("types keypad keys like a register", () => {
+    const type = (keys: string, from = "") => [...keys].reduce(typeCashKey, from);
+    expect(type("23.75")).toBe("23.75");
+    expect(type("30")).toBe("30");
+    expect(type("..5")).toBe("0.5"); // second "." ignored
+    expect(type("1.2.3")).toBe("1.23");
+    expect(type("12.345")).toBe("12.34"); // 3rd decimal ignored
+    expect(type("007")).toBe("7");
+    expect(type("1000000")).toBe("100000"); // cap ₱100,000.00
+    expect(type(".01", "100000")).toBe("100000.0");
+    expect("23.75".slice(0, -1)).toBe("23.7"); // backspace is a plain slice
+  });
+
+  it("formats centavos as a keypad entry", () => {
+    expect(centavosToEntry(2375)).toBe("23.75");
+    expect(centavosToEntry(5)).toBe("0.05");
+    expect(cashEntryToCentavos(centavosToEntry(4900))).toBe(4900);
   });
 
   it("accepts only whole centavos in range", () => {

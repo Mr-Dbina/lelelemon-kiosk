@@ -21,11 +21,32 @@ export function calculateChange(totalCentavos: number, cashCentavos: number): nu
   return cashCentavos - totalCentavos;
 }
 
-/** Keypad entry of whole pesos -> centavos. Decimals, signs and amounts over MAX_CENTAVOS give null. */
-export function pesosToCentavos(input: string): number | null {
-  if (!/^\d{1,9}$/.test(input)) return null;
-  const centavos = Number(input) * 100;
+/** Signed change for the live cash readout: negative means short. Integer centavos only. */
+export function computeChangeCentavos(totalCentavos: number, receivedCentavos: number): number {
+  return assertCentavos(receivedCentavos, "cash") - assertCentavos(totalCentavos, "total");
+}
+
+/**
+ * Keypad cash entry ("30", "23.75", "5.", ".", "") -> centavos, parsed as text (no float math).
+ * Empty and "." are 0. More than 2 decimals, a second ".", or over MAX_CENTAVOS give null.
+ */
+export function cashEntryToCentavos(entry: string): number | null {
+  const m = /^(\d{0,9})(?:\.(\d{0,2}))?$/.exec(entry);
+  if (!m) return null;
+  const centavos = Number(m[1] || "0") * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return isCentavos(centavos) ? centavos : null;
+}
+
+/** Appends one keypad key ("0"-"9" or ".") to a cash entry; a key that would make it invalid is ignored. */
+export function typeCashKey(entry: string, key: string): string {
+  const next = (entry === "" && key === "." ? "0." : entry + key).replace(/^0+(?=\d)/, "");
+  return cashEntryToCentavos(next) === null ? entry : next;
+}
+
+/** 2375 -> "23.75", for filling the keypad entry from a known amount (Exact). */
+export function centavosToEntry(centavos: number): string {
+  assertCentavos(centavos);
+  return `${Math.floor(centavos / 100)}.${String(centavos % 100).padStart(2, "0")}`;
 }
 
 /** Admin price entry in pesos ("65", "65.5", "65.50") -> centavos, parsed as text (no float math). Invalid -> null. */

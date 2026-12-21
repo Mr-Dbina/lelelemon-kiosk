@@ -76,7 +76,7 @@ test.describe("SCR-12 kiosk setup", () => {
 
     await page.getByRole("button", { name: /^Classic Sugar-Free Lemonade/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: /^Add/ }).click();
-    await page.getByRole("button", { name: /Checkout/ }).click();
+    await page.getByRole("button", { name: /^Charge/ }).click();
     await page.getByRole("button", { name: "Cash", exact: true }).click();
     await page.getByRole("button", { name: "₱50", exact: true }).click();
     await page.getByRole("button", { name: "Complete order" }).click();

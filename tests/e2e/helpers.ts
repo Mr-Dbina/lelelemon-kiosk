@@ -60,7 +60,7 @@ export function idbCount(page: Page, store: "outbox" | "cart" | "localMovements"
 }
 
 export const card = (page: Page, name: string) =>
-  page.getByRole("button", { name: new RegExp(`^${name}`) });
+  page.getByRole("list", { name: "Drinks" }).getByRole("button", { name: new RegExp(`^${name}`) });
 
 /** Opens the drink sheet, picks a size and add-ons, adds to cart. */
 export async function addDrink(
