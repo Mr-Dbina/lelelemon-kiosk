@@ -4,21 +4,34 @@ import { liveQuery } from "dexie";
 import { useEffect, useMemo, useState } from "react";
 import { availableStock, toLines, toStockCatalog } from "@/lib/sync/availability";
 import { getMeta, getSettings, type KioskDB } from "@/lib/sync/dexie";
+import { SyncEngine, type SyncPhase } from "@/lib/sync/engine";
 
 async function load(db: KioskDB) {
-  const [series, products, recipes, addons, stock, pending, cart, settings, pendingCount, appKey] =
-    await Promise.all([
-      db.series.toArray(),
-      db.products.toArray(),
-      db.recipes.toArray(),
-      db.addons.toArray(),
-      db.stock.toArray(),
-      db.localMovements.toArray(),
-      db.cart.orderBy("addedAt").toArray(),
-      getSettings(db),
-      db.outbox.count(),
-      getMeta(db, "appKey"),
-    ]);
+  const [
+    series,
+    products,
+    recipes,
+    addons,
+    stock,
+    pending,
+    cart,
+    settings,
+    pendingCount,
+    rejectedCount,
+    appKey,
+  ] = await Promise.all([
+    db.series.toArray(),
+    db.products.toArray(),
+    db.recipes.toArray(),
+    db.addons.toArray(),
+    db.stock.toArray(),
+    db.localMovements.toArray(),
+    db.cart.orderBy("addedAt").toArray(),
+    getSettings(db),
+    db.outbox.count(),
+    db.outbox.filter((r) => Boolean(r.rejected)).count(),
+    getMeta(db, "appKey"),
+  ]);
   const catalogVersion = await getMeta(db, "catalogVersion");
   return {
     series: series.sort((a, b) => a.sortOrder - b.sortOrder),
@@ -30,6 +43,7 @@ async function load(db: KioskDB) {
     cart,
     settings,
     pendingCount,
+    rejectedCount,
     // Only whether a key exists; the key itself never reaches React state.
     hasKey: Boolean(appKey),
     hasCatalog: catalogVersion !== undefined,
@@ -75,4 +89,27 @@ export function useOnline() {
     };
   }, []);
   return online;
+}
+
+/**
+ * Background sync while a key is set: on launch, on the browser "online" event, every 60 s, and
+ * when trigger() is called (after an order, staff "Sync now"). Stops on unmount or when the key is
+ * cleared by a 401.
+ */
+export function useSync(db: KioskDB | null, hasKey: boolean) {
+  const [phase, setPhase] = useState<SyncPhase>("idle");
+  const engine = useMemo(() => (db ? new SyncEngine(db, setPhase) : null), [db]);
+
+  useEffect(() => {
+    if (!engine || !hasKey) return;
+    engine.start();
+    const onOnline = () => void engine.trigger();
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      engine.stop();
+    };
+  }, [engine, hasKey]);
+
+  return { phase, engine };
 }

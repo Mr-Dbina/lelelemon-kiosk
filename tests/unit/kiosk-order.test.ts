@@ -69,6 +69,20 @@ describe("completeOrder", () => {
     expect(await db.cart.count()).toBe(0);
   });
 
+  it("locks each add-on's price snapshot in the payload even if the catalog price changes later (FR-20)", async () => {
+    await addToCart(db, classic, classic.variants[0]!, [nata, jelly]);
+    await db.addons.update(nata.id, { priceCentavos: nata.priceCentavos + 500 });
+
+    const done = await save(100000);
+    const item = (await db.outbox.get(done.id))!.payload.items[0]!;
+
+    expect(item.addonIds).toEqual([nata.id, jelly.id]);
+    expect(item.addonPricesCentavos).toEqual([nata.priceCentavos, jelly.priceCentavos]);
+    expect(done.totalCentavos).toBe(
+      classic.variants[0]!.priceCentavos + nata.priceCentavos + jelly.priceCentavos,
+    );
+  });
+
   it("increments the local display counter and never puts it in the payload", async () => {
     await addToCart(db, classic, classic.variants[0]!, []);
     const first = await save(3900);
@@ -151,11 +165,13 @@ describe("catalog client", () => {
     expect(await db.localMovements.count()).toBeGreaterThan(0);
   });
 
-  it("refresh sends the cached version and keeps data when unchanged", async () => {
+  it("refresh sends the cached version, keeps the catalog and replaces stock when unchanged", async () => {
     await setMeta(db, "appKey", "valid-key-0123456789");
-    const fetchSpy = respond(200, { version: 1, changed: false });
+    const stock = { ...apiCatalog.stock, [INGREDIENT.nata]: 3 };
+    const fetchSpy = respond(200, { version: 1, changed: false, stock });
     expect(await refreshCatalog(db)).toBe("unchanged");
     expect(String(fetchSpy.mock.calls[0]![0])).toContain("version=1");
     expect(await db.products.count()).toBe(2);
+    expect((await db.stock.get(INGREDIENT.nata))?.qty).toBe(3);
   });
 });

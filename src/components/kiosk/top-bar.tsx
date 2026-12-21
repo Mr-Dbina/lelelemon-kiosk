@@ -3,18 +3,21 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import type { SyncPhase } from "@/lib/sync/engine";
 
 const LONG_PRESS_MS = 800;
 
-/** E5 sync pill: neutral --raised with text, never alarm red (Part B 2.3). Phase 5 adds Syncing/Paused. */
-function SyncPill({ online, pendingCount }: { online: boolean; pendingCount: number }) {
+type PillState = "Online" | "Offline" | "Syncing" | "Paused";
+
+/** E5 sync pill: neutral --raised with text, never alarm red (Part B 2.3). */
+function SyncPill({ state, pendingCount }: { state: PillState; pendingCount: number }) {
   return (
     <span
       role="status"
       data-testid="sync-pill"
       className="inline-flex min-h-10 items-center gap-2 rounded-full bg-raised px-4 text-[13px] font-medium text-text"
     >
-      {online ? "Online" : "Offline"}
+      {state}
       {pendingCount > 0 && <span>· {pendingCount} pending</span>}
     </span>
   );
@@ -24,12 +27,16 @@ export function TopBar({
   shopName,
   online,
   pendingCount,
+  rejectedCount,
+  phase,
   onChangeKey,
   onSyncNow,
 }: {
   shopName: string;
   online: boolean;
   pendingCount: number;
+  rejectedCount: number;
+  phase: SyncPhase;
   onChangeKey: () => void;
   onSyncNow: () => Promise<string>;
 }) {
@@ -43,6 +50,21 @@ export function TopBar({
     timer.current = setTimeout(() => setMenuOpen(true), LONG_PRESS_MS);
   };
   const cancelPress = () => clearTimeout(timer.current);
+
+  const state: PillState = !online
+    ? "Offline"
+    : phase === "syncing"
+      ? "Syncing"
+      : rejectedCount > 0 || phase === "error"
+        ? "Paused"
+        : "Online";
+  const notice = !online
+    ? "Offline — orders saved on this device"
+    : rejectedCount > 0
+      ? `Sync paused — ${rejectedCount} ${rejectedCount === 1 ? "order needs" : "orders need"} review`
+      : phase === "error"
+        ? "Sync paused — check connection"
+        : null;
 
   return (
     <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-3">
@@ -60,12 +82,12 @@ export function TopBar({
         </h1>
         <span className="truncate text-base text-text-2">{shopName}</span>
         <span className="ml-auto">
-          <SyncPill online={online} pendingCount={pendingCount} />
+          <SyncPill state={state} pendingCount={pendingCount} />
         </span>
       </div>
-      {!online && (
-        <p role="status" className="text-[13px] text-text-2">
-          Offline — orders saved on this device
+      {notice && (
+        <p role="status" className="text-[13px] text-text-2" data-testid="sync-notice">
+          {notice}
         </p>
       )}
       <Sheet

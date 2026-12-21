@@ -6,27 +6,31 @@ export const KEY = "e2e-kiosk-key-0123456789";
 export type CatalogBody = typeof apiCatalog;
 
 /**
- * Mocks API-2 (built in Phase 5). Context-level so requests passed through the service worker are
+ * Mocks API-2. Context-level so requests passed through the service worker are
  * intercepted too. Returns a handle to switch the response mid-test.
  */
 export async function mockCatalog(context: BrowserContext, body: CatalogBody = apiCatalog) {
   const state = { mode: "ok" as "ok" | "unauthorized" | "offline", body };
-  await context.route("**/api/v1/sync/catalog**", async (route) => {
-    if (state.mode === "offline") return route.abort("internetdisconnected");
-    const key = route.request().headers()["x-kiosk-key"];
-    if (state.mode === "unauthorized" || key !== KEY)
+  // Exact pathname: a glob would also catch the precached /_next/static/chunks/app/api/v1/sync/catalog/route-*.js.
+  await context.route(
+    (url) => url.pathname === "/api/v1/sync/catalog",
+    async (route) => {
+      if (state.mode === "offline") return route.abort("internetdisconnected");
+      const key = route.request().headers()["x-kiosk-key"];
+      if (state.mode === "unauthorized" || key !== KEY)
+        return route.fulfill({
+          status: 401,
+          json: { success: false, data: null, error: { code: "INVALID_KIOSK_KEY", message: "" } },
+        });
+      const version = new URL(route.request().url()).searchParams.get("version");
       return route.fulfill({
-        status: 401,
-        json: { success: false, data: null, error: { code: "INVALID_KIOSK_KEY", message: "" } },
+        json:
+          version === String(state.body.version)
+            ? { version: state.body.version, changed: false, stock: state.body.stock }
+            : state.body,
       });
-    const version = new URL(route.request().url()).searchParams.get("version");
-    return route.fulfill({
-      json:
-        version === String(state.body.version)
-          ? { version: state.body.version, changed: false }
-          : state.body,
-    });
-  });
+    },
+  );
   return state;
 }
 

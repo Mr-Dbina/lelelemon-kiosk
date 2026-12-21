@@ -53,6 +53,8 @@ export type OrderPayload = {
     qty: number;
     unitPriceCentavos: number;
     addonIds: string[];
+    /** Add-on price snapshots, same order as addonIds. Absent on Phase 4 rows. */
+    addonPricesCentavos?: number[];
   }[];
   movements: { ingredientId: string; qtyDelta: number; reason: "sale" }[];
 };
@@ -65,6 +67,8 @@ export type OutboxRow = {
   /** Display-only order number for SCR-5; the server assigns order_no. */
   localNo: number;
   queuedAt: number;
+  /** Set when API-1 rejected the order (validation, not network): kept for review, never retried. */
+  rejected?: { code: string; message: string };
 };
 
 export type LocalMovementRow = {

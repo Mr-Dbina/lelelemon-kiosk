@@ -75,6 +75,7 @@ export async function completeOrder(
           qty: c.qty,
           unitPriceCentavos: c.unitPriceCentavos,
           addonIds: c.addons.map((a) => a.id),
+          addonPricesCentavos: c.addons.map((a) => a.priceCentavos),
         })),
         movements: saleMovements(toLines(cart), catalog).map((m) => ({
           ...m,
