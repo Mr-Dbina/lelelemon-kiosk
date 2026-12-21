@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getMeta, setMeta, type KioskDB } from "./dexie";
 
-// Client for API-2 (GET /api/v1/sync/catalog). The route handler ships in Phase 5.
+// Client for API-2 (GET /api/v1/sync/catalog).
 // The kiosk key comes only from SCR-12 input stored in meta.appKey; never logged, never in env.
 
 const centavos = z.number().int().min(0).max(10_000_000);
@@ -36,14 +36,16 @@ const catalogSchema = z.object({
   ),
 });
 
+/** ingredientId -> stock on hand at the server. Sent on every pull: sales and restocks move it without a version bump. */
+const stockSchema = z.record(z.string(), z.number());
+
 export const catalogResponseSchema = z.union([
-  z.object({ version: z.number().int(), changed: z.literal(false) }),
+  z.object({ version: z.number().int(), changed: z.literal(false), stock: stockSchema }),
   z.object({
     version: z.number().int(),
     changed: z.literal(true),
     catalog: catalogSchema,
-    /** ingredientId -> stock on hand at the server */
-    stock: z.record(z.string(), z.number()),
+    stock: stockSchema,
     /** gcashQr: data URL (data:image/png;base64,...) or bare base64, or null. */
     settings: z.object({ gcashQr: z.string().nullable(), shopName: z.string() }),
   }),
@@ -94,9 +96,7 @@ export async function storeCatalog(db: KioskDB, data: FullCatalog) {
       await db.ingredients.bulkPut(catalog.ingredients);
       await db.recipes.bulkPut(catalog.recipes);
       await db.addons.bulkPut(catalog.addons);
-      await db.stock.bulkPut(
-        Object.entries(stock).map(([ingredientId, qty]) => ({ ingredientId, qty })),
-      );
+      await putStock(db, stock);
       await db.settings.bulkPut([
         { key: "shopName", value: settings.shopName },
         { key: "gcashQr", value: settings.gcashQr },
@@ -105,6 +105,18 @@ export async function storeCatalog(db: KioskDB, data: FullCatalog) {
       await setMeta(db, "lastSync", Date.now());
     },
   );
+}
+
+const putStock = (db: KioskDB, stock: Record<string, number>) =>
+  db.stock.bulkPut(Object.entries(stock).map(([ingredientId, qty]) => ({ ingredientId, qty })));
+
+/** Replaces only the stock snapshot (version unchanged). */
+async function storeStock(db: KioskDB, stock: Record<string, number>) {
+  await db.transaction("rw", [db.stock, db.meta], async () => {
+    await db.stock.clear();
+    await putStock(db, stock);
+    await setMeta(db, "lastSync", Date.now());
+  });
 }
 
 export type ConnectResult = "connected" | "too-short" | "rejected" | "offline" | "error";
@@ -137,7 +149,7 @@ export async function refreshCatalog(db: KioskDB): Promise<RefreshResult> {
   }
   if (result.status !== "ok") return result.status;
   if (!result.data.changed) {
-    await setMeta(db, "lastSync", Date.now());
+    await storeStock(db, result.data.stock);
     return "unchanged";
   }
   await storeCatalog(db, result.data);

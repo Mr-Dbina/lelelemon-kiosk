@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { refreshCatalog, type RefreshResult } from "@/lib/sync/catalog";
 import { getDb, getMeta, setMeta, type KioskDB } from "@/lib/sync/dexie";
+import type { SyncResult } from "@/lib/sync/engine";
 import type { CompletedOrder } from "@/lib/sync/order";
 import { CartScreen } from "./cart-screen";
 import { DoneScreen } from "./done-screen";
@@ -13,11 +13,11 @@ import { MenuScreen } from "./menu-screen";
 import { CashScreen, GcashScreen } from "./payment-screens";
 import { SetupScreen } from "./setup-screen";
 import { TopBar } from "./top-bar";
-import { useKioskData, useOnline } from "./use-kiosk-data";
+import { useKioskData, useOnline, useSync } from "./use-kiosk-data";
 
 type Screen = "menu" | "cart" | "cash" | "gcash" | { done: CompletedOrder };
 
-const syncMessages: Record<RefreshResult, string> = {
+const syncMessages: Record<SyncResult, string> = {
   updated: "Menu updated",
   unchanged: "Menu is up to date",
   unauthorized: "Key not accepted",
@@ -36,8 +36,9 @@ export function KioskApp() {
   const restored = useRef(false);
   const data = useKioskData(db);
   const online = useOnline();
+  const { phase, engine } = useSync(db, data?.hasKey ?? false);
 
-  // Storage check, persistence request (FAIL-2) and catalog refresh on launch.
+  // Storage check and persistence request (FAIL-2). useSync runs the launch sync once a key is set.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -56,7 +57,6 @@ export function KioskApp() {
         const granted = await navigator.storage?.persist?.().catch(() => false);
         if (!granted && !cancelled) setPersistDenied(true);
       }
-      await refreshCatalog(candidate).catch(() => undefined);
     })();
     return () => {
       cancelled = true;
@@ -80,9 +80,16 @@ export function KioskApp() {
 
   const toMenu = useCallback(() => setScreen("menu"), []);
   const syncNow = useCallback(
-    async () =>
-      db ? syncMessages[await refreshCatalog(db).catch((): RefreshResult => "error")] : "",
-    [db],
+    async () => (engine ? syncMessages[await engine.trigger()] : ""),
+    [engine],
+  );
+  // FLOW-1: the order is already saved locally; push it without blocking the done screen.
+  const onDone = useCallback(
+    (done: CompletedOrder) => {
+      setScreen({ done });
+      void engine?.trigger();
+    },
+    [engine],
   );
 
   if (blocked)
@@ -128,6 +135,8 @@ export function KioskApp() {
         shopName={data.settings.shopName}
         online={online}
         pendingCount={data.pendingCount}
+        rejectedCount={data.rejectedCount}
+        phase={phase}
         onChangeKey={() => setChangingKey(true)}
         onSyncNow={syncNow}
       />
@@ -149,12 +158,7 @@ export function KioskApp() {
           <CartScreen db={db} data={data} onBack={toMenu} onPay={(m) => setScreen(m)} />
         )}
         {screen === "cash" && (
-          <CashScreen
-            db={db}
-            data={data}
-            onCancel={() => setScreen("cart")}
-            onDone={(done) => setScreen({ done })}
-          />
+          <CashScreen db={db} data={data} onCancel={() => setScreen("cart")} onDone={onDone} />
         )}
         {screen === "gcash" && (
           <GcashScreen
@@ -162,7 +166,7 @@ export function KioskApp() {
             data={data}
             onCancel={() => setScreen("cart")}
             onCash={() => setScreen("cash")}
-            onDone={(done) => setScreen({ done })}
+            onDone={onDone}
           />
         )}
         {typeof screen === "object" && <DoneScreen order={screen.done} onNew={toMenu} />}
