@@ -19,6 +19,7 @@ model User {
   mustChangePassword Boolean         @default(true) @map("must_change_password")
   failedAttempts     Int             @default(0) @map("failed_attempts")
   lockedUntil        DateTime?       @map("locked_until") @db.Timestamptz(6)
+  sessionVersion     Int             @default(1) @map("session_version")
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   stockMovements     StockMovement[]
