@@ -1,5 +1,6 @@
 import { fail } from "@/lib/api/responses";
 import { requireKioskKey } from "@/lib/api/kiosk-auth";
+import { limitSync } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
 import { pushOrders, pushSchema } from "@/lib/sync/server";
 
@@ -9,7 +10,7 @@ const MAX_BODY_BYTES = 1_000_000;
 
 // API-1: idempotent order push. Body { orders: [...] } -> { accepted, duplicates, rejected }.
 export async function POST(req: Request) {
-  const denied = requireKioskKey(req);
+  const denied = requireKioskKey(req) ?? limitSync(req);
   if (denied) return denied;
 
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES)

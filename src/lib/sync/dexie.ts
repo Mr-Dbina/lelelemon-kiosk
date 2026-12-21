@@ -85,6 +85,8 @@ export type Meta = {
   catalogVersion: number;
   localOrderCounter: number;
   persistAsked: boolean;
+  /** Server minus device time at the last good API-2 response (FAIL-12); null if unknown. */
+  clockSkewMs: number | null;
 };
 export type Settings = { shopName: string; gcashQr: string | null };
 

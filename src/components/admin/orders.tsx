@@ -38,6 +38,8 @@ type Order = {
 type Data = { orders: Order[]; page: number; limit: number; total: number };
 
 const METHOD = { CASH: "Cash", GCASH: "GCash" };
+// Phones: the View column stays pinned at the right edge so it is reachable without side-scrolling.
+const PIN = "max-sm:sticky max-sm:right-0 max-sm:border-l max-sm:border-line";
 const sizeName = (s: string) => (s === "M" ? "Medium" : "Large");
 const summary = (o: Order) => o.items.map((i) => `${i.qty}× ${i.productName} ${i.size}`).join(", ");
 
@@ -106,7 +108,7 @@ export function Orders() {
                 <Th className="text-right">Total</Th>
                 <Th>Method</Th>
                 <Th>Status</Th>
-                <Th>
+                <Th className={PIN}>
                   <span className="sr-only">Details</span>
                 </Th>
               </tr>
@@ -137,7 +139,7 @@ export function Orders() {
                     <Td>
                       {voided ? <Badge tone="low">Voided</Badge> : <Badge tone="high">Paid</Badge>}
                     </Td>
-                    <Td>
+                    <Td className={`${PIN} max-sm:z-[1] max-sm:bg-surface`}>
                       <Button
                         className="min-h-11"
                         onClick={() => setOpenId(o.id)}

@@ -3,7 +3,7 @@
 import { LayoutDashboard, Menu, Moon, Package, Receipt, Settings, Sun, Tag, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LogoutButton } from "./logout-button";
 
 // CMP-3 / Part B Section 8: 240 px sidebar from 1024 px, 64 px icon rail from 640 px (expands as an
@@ -23,13 +23,40 @@ export function AdminShell({ forced, children }: { forced: boolean; children: Re
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
 
   useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
+  // Open drawer is modal: focus moves in, Tab/Shift+Tab wrap inside it, Escape closes, and focus
+  // returns to whatever opened it.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const trigger = document.activeElement as HTMLElement | null;
+    const focusables = () =>
+      Array.from(
+        drawer.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [],
+      );
+    focusables()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return setOpen(false);
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement;
+      const inside = drawer.current?.contains(active) ?? false;
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (trigger?.isConnected) trigger.focus();
+    };
   }, [open]);
 
   function toggleTheme() {
@@ -69,6 +96,7 @@ export function AdminShell({ forced, children }: { forced: boolean; children: Re
       )}
 
       <aside
+        ref={drawer}
         aria-label="Admin"
         className={`fixed inset-y-0 left-0 z-40 flex-col border-r border-line bg-surface p-3 ${
           open ? "flex w-[80%] max-w-xs sm:w-60" : "hidden sm:flex sm:w-16 lg:w-60"

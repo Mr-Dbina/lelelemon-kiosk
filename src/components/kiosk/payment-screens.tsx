@@ -147,8 +147,12 @@ function CashPanel({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+      {/* Below lg the column dissolves so the readout can stay pinned over the keypad while typing. */}
+      <div className="flex flex-col gap-3 max-lg:contents">
+        <div
+          data-testid="cash-readout"
+          className="flex flex-col gap-3 rounded-2xl bg-surface p-4 max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:shadow-lift"
+        >
           <Total centavos={total} />
           <div className="flex items-baseline justify-between gap-4 rounded-xl border border-field-line bg-control px-4 py-3">
             <span className="text-base text-text-2">Cash received</span>

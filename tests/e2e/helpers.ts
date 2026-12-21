@@ -10,7 +10,12 @@ export type CatalogBody = typeof apiCatalog;
  * intercepted too. Returns a handle to switch the response mid-test.
  */
 export async function mockCatalog(context: BrowserContext, body: CatalogBody = apiCatalog) {
-  const state = { mode: "ok" as "ok" | "unauthorized" | "offline", body };
+  const state = {
+    mode: "ok" as "ok" | "unauthorized" | "offline",
+    body,
+    /** HTTP Date header for 200s (FAIL-12 clock check); none when unset, like the default mock. */
+    date: undefined as string | undefined,
+  };
   // Exact pathname: a glob would also catch the precached /_next/static/chunks/app/api/v1/sync/catalog/route-*.js.
   await context.route(
     (url) => url.pathname === "/api/v1/sync/catalog",
@@ -24,6 +29,7 @@ export async function mockCatalog(context: BrowserContext, body: CatalogBody = a
         });
       const version = new URL(route.request().url()).searchParams.get("version");
       return route.fulfill({
+        headers: state.date ? { date: state.date } : {},
         json:
           version === String(state.body.version)
             ? { version: state.body.version, changed: false, stock: state.body.stock }

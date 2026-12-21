@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatPhp } from "@/lib/money";
+import { isClockDrifted } from "@/lib/sync/clock";
 import { getDb, getMeta, setMeta, type KioskDB } from "@/lib/sync/dexie";
 import type { SyncResult } from "@/lib/sync/engine";
 import { cartTotal, type CompletedOrder } from "@/lib/sync/order";
@@ -13,6 +14,7 @@ import { DoneScreen } from "./done-screen";
 import { MenuScreen } from "./menu-screen";
 import { OrderPanel } from "./order-panel";
 import { PaymentScreen, type PayMethod } from "./payment-screens";
+import { RejectedOrders } from "./rejected-orders";
 import { SetupScreen } from "./setup-screen";
 import { Sidebar, SyncStatus } from "./sidebar";
 import { useKioskData, useOnline, useSync } from "./use-kiosk-data";
@@ -40,6 +42,7 @@ export function KioskApp() {
   const [screen, setScreen] = useState<Screen>("menu");
   const [seriesId, setSeriesId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const restored = useRef(false);
   const data = useKioskData(db);
   const online = useOnline();
@@ -155,6 +158,8 @@ export function KioskApp() {
         }}
         onChangeKey={() => setChangingKey(true)}
         onSyncNow={syncNow}
+        rejectedCount={data.rejectedCount}
+        onReviewRejected={() => setReviewOpen(true)}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {persistDenied && (
@@ -166,6 +171,18 @@ export function KioskApp() {
               Dismiss
             </Button>
           </div>
+        )}
+        {/* FAIL-12: non-blocking; hidden offline, clears on the next in-tolerance API-2 response. */}
+        {online && isClockDrifted(data.clockSkewMs) && (
+          <p
+            role="status"
+            data-testid="clock-drift"
+            className="border-b border-line bg-raised px-4 py-2 text-[13px] text-text"
+          >
+            This device&apos;s clock is about {Math.round(Math.abs(data.clockSkewMs ?? 0) / 60_000)}{" "}
+            minutes {(data.clockSkewMs ?? 0) > 0 ? "behind" : "ahead"}. Set the correct date and
+            time so sales land on the right day.
+          </p>
         )}
         <main className="flex min-h-0 flex-1 flex-col">
           {screen === "menu" && (
@@ -220,6 +237,14 @@ export function KioskApp() {
           <OrderPanel db={db} data={data} onCharge={charge} />
         </aside>
       )}
+      <Sheet
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        title="Rejected orders"
+        placement="center"
+      >
+        <RejectedOrders rows={data.rejected} />
+      </Sheet>
       <Sheet
         open={drawerOpen && screen === "menu" && data.cart.length > 0}
         onClose={() => setDrawerOpen(false)}

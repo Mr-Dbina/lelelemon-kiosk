@@ -17,8 +17,9 @@ async function load(db: KioskDB) {
     cart,
     settings,
     pendingCount,
-    rejectedCount,
+    rejected,
     appKey,
+    clockSkewMs,
   ] = await Promise.all([
     db.series.toArray(),
     db.products.toArray(),
@@ -29,8 +30,12 @@ async function load(db: KioskDB) {
     db.cart.orderBy("addedAt").toArray(),
     getSettings(db),
     db.outbox.count(),
-    db.outbox.filter((r) => Boolean(r.rejected)).count(),
+    db.outbox
+      .orderBy("queuedAt")
+      .filter((r) => Boolean(r.rejected))
+      .toArray(),
     getMeta(db, "appKey"),
+    getMeta(db, "clockSkewMs"),
   ]);
   const catalogVersion = await getMeta(db, "catalogVersion");
   return {
@@ -43,7 +48,9 @@ async function load(db: KioskDB) {
     cart,
     settings,
     pendingCount,
-    rejectedCount,
+    rejected,
+    rejectedCount: rejected.length,
+    clockSkewMs: clockSkewMs ?? null,
     // Only whether a key exists; the key itself never reaches React state.
     hasKey: Boolean(appKey),
     hasCatalog: catalogVersion !== undefined,
