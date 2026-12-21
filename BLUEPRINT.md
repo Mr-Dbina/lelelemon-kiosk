@@ -9,8 +9,8 @@
 | Product name | Lelelemon Kiosk |
 | Type | Web app (PWA): offline-first kiosk + cloud admin dashboard |
 | Author | Chris (Lelelemon) |
-| Version | 1.2 |
-| Last updated | 2026-12-20 |
+| Version | 1.5 |
+| Last updated | 2026-12-21 |
 | Status | Approved |
 
 ### G.2 Assumptions Register
@@ -789,7 +789,7 @@ Full table definitions, SQL, constraints, indexes: see Doc 4.
 - `GET /api/v1/sync/catalog?version=<n>` — auth: kiosk key; stories: US-1, US-5, US-10.
 - Success 200: `{ "version": 42, "changed": true, "catalog": { "series": [...], "products": [...with variants...], "ingredients": [...], "recipes": [...], "addons": [...] }, "stock": { "<ingredientId>": 5000 }, "settings": { "gcashQr": "base64|null", "shopName": "Lelelemon" } }`
 - If `version` equals current, `{ "version": 42, "changed": false, "stock": { "<ingredientId>": 5000 } }`. Stock is always sent because sales and restocks change it without bumping the catalog version (v1.3).
-- Errors: 401 INVALID_KIOSK_KEY (missing or wrong `x-kiosk-key`; compared with `crypto.timingSafeEqual` on equal-length buffers; rate limit 60 requests/min per IP).
+- Errors: 401 INVALID_KIOSK_KEY (missing or wrong `x-kiosk-key`; compared with `crypto.timingSafeEqual` on equal-length buffers; rate limit 60 requests/min per IP). Order as built: the key is checked first (a wrong key is 401 and never drains the bucket), then one 60/min per-IP bucket shared by API-1 and API-2 → 429 `TOO_MANY_REQUESTS` with `Retry-After: 60`.
 
 **API-3: Login**
 - `POST /api/v1/auth/login` — public; body `{ username, password }`; Auth.js credentials callback.
@@ -908,7 +908,7 @@ N/A: no payment, notification, or third-party data APIs in v1. GCash QR is a sto
 |---|---|---|
 | SEC-5 | SQL injection | Prisma parameterized queries only |
 | SEC-6 | XSS | React escaping; CSP `default-src 'self'`; no `dangerouslySetInnerHTML` |
-| SEC-7 | CSRF | SameSite=Lax cookies + Origin check on mutating admin routes |
+| SEC-7 | CSRF | SameSite=Lax cookies + Origin check on mutating admin routes (as built: runs after the auth check; Origin host must equal `x-forwarded-host` / `Host`; with no Origin, `Sec-Fetch-Site` must be same-origin or none; neither header present is allowed; Referer ignored; failure 403 `FORBIDDEN_ORIGIN`; logout exempt) |
 | SEC-8 | Broken access control | Server-side session and key checks on every route; no client-only guards |
 | SEC-9 | Sensitive exposure | HTTPS only; no secrets in logs; QR only to key holder; security headers |
 | SEC-10 | Unsafe upload | QR: magic-byte check, 200 KB cap, image re-encode not required (served as image only with `X-Content-Type-Options: nosniff`) |
@@ -3183,7 +3183,7 @@ All six areas walked against every P0 flow, endpoint, and table below.
 | FAIL-9 | US-7, US-12, API-5 | Voided order still counted in sales | Dashboard query forgets status filter | High | Single shared query helper always sets `where: { status: 'PAID', created_at_client: { gte, lt } }`, used by cards, line graph, top drinks, average order, and restock velocity; order list shows both statuses | TEST-8 |
 | FAIL-10 | API-1, US-6 | Whole batch rejected by one bad order | One order references unknown variant or has bad totals | High | Client chunks 25 per request; server loops orders, one DB transaction per order; failure rolls back only that order and adds `{ id, code, message }` to `rejected`; client deletes accepted and duplicates, keeps rejected, retries only network/5xx errors | TEST-1, TEST-11 |
 | FAIL-11 | US-1, CON-11 | Same add-on charged twice on one drink | Rapid double tap on nata | Medium | Cart toggles add-on per line; UNIQUE (order_item_id, addon_id); button disabled while pending | — |
-| FAIL-12 | US-7, ADR-6 | Order lands on wrong sales day | Kiosk clock wrong or UTC grouping | Medium | Group by `created_at_client AT TIME ZONE 'Asia/Manila'`; banner in admin if kiosk clock differs from server by > 5 min | TEST-8 |
+| FAIL-12 | US-7, ADR-6 | Order lands on wrong sales day | Kiosk clock wrong or UTC grouping | Medium | Group by `created_at_client AT TIME ZONE 'Asia/Manila'`; banner on the kiosk (kiosk only, as built in Phase 7) if its clock differs from the server by > 5 min | TEST-8 |
 | FAIL-13 | US-6 | Old app version keeps running offline after deploy | Service worker serves cached build | Medium | Serwist `skipWaiting` + reload prompt; catalog version check forces fresh data | TEST-15 |
 | FAIL-14 | US-3 | GCash QR missing or wrong on kiosk | Owner has not uploaded QR | Medium | Kiosk shows "No GCash QR set"; QR served in catalog snapshot; settings preview | — |
 | FAIL-15 | US-4 | Stock drifts because recipe is wrong | Real pour differs from seeded recipe | Medium | Recipes are data; weekly count; adjustment movement with note | — |
@@ -3231,6 +3231,7 @@ Likely next features (not approved, do not build): thermal receipt printing, GCa
 | 1.2 | 2026-12-20 | Owner decisions: add-ons nata and/or jelly on any drink (FR-2, US-1); all variants seeded ₱49/₱59; server assigns order_no, kiosk keeps a local display number (TBL-8, API-1, Phase 4); ingredient count 18; Honey Lemon Yakult uses honey; Vercel Hobby noted in A9; rate limit marked best-effort. |
 | 1.3 | 2026-12-21 | Phase 5 clarifications: API-2 `changed:false` carries the stock snapshot; API-1 contract details (bare success body, snapshot item price, duplicate-before-validation, per-order VALIDATION_ERROR, sales may take stock negative). Kiosk key check lives in `src/lib/api/kiosk-auth.ts` and the sync client in `src/lib/sync/engine.ts` (Phase 5 names `guards.ts` / `client.ts`). No migration needed: `order_no` BIGSERIAL, `settings.catalog_version` and `uq_movements_order_ingredient_reason` already exist. |
 | 1.4 | 2026-12-21 | Phase 6 clarifications to API-5..14 (Doc 2 Section 3.3): route-level admin guard, response details, API-11 GET returns the QR for the preview, shop name changes bump `catalog_version` (TBL-12, POL note). Recharts added for the SCR-7 chart (already the chosen charting library in Doc 2 Section 2.4). No migration needed. |
+| 1.5 | 2026-12-21 | Phases 7 and 8 as built: SEC-7 Origin rule detailed (Doc 2 Section 4.2); sync checks the kiosk key before the shared 60/min rate limit (API-1); FAIL-12 clock banner is kiosk only; coverage gate via `@vitest/coverage-v8` (`npm run test:coverage`). |
 
 ## 9. Links
 

@@ -5,7 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import argon2 from "argon2";
 import { addDrink, card, connectKiosk } from "./helpers";
 
-// FLOW-4 + FLOW-5 + FLOW-6 (void) end to end against the real database and the real API-1 / API-2
+// FLOW-2 (GCash) + FLOW-4 + FLOW-5 + void (US-12) end to end against the real database and the real API-1 / API-2
 // (no mocks). Signs in as a throwaway authtest-* admin, never the seeded one. afterAll deletes the
 // user, its movements and the synced order, and restores the edited price and the settings row.
 if (!process.env.DATABASE_URL && existsSync(".env.local")) process.loadEnvFile(".env.local");
